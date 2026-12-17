@@ -7,6 +7,7 @@ on:
       - "scripts/run_public_backtest.py"
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
+      - "balanced_smc/engine.py"
 
 permissions:
   contents: read
