@@ -1,5 +1,6 @@
 import unittest
-from balanced_smc.engine import analyze, analyze_multi_timeframe
+from balanced_smc.engine import analyze, analyze_multi_timeframe, validate_candles
+
 
 class EngineTests(unittest.TestCase):
     def sample(self):
@@ -21,6 +22,27 @@ class EngineTests(unittest.TestCase):
     def test_bad_score_rejected(self):
         with self.assertRaises(ValueError):
             analyze(self.sample(), minimum_score=101)
+
+    def test_numeric_strings_are_normalized(self):
+        rows = [{k: str(v) for k, v in row.items()} for row in self.sample()]
+        self.assertEqual(validate_candles(rows)[0]["open"], 100.0)
+
+    def test_non_finite_and_missing_values_rejected(self):
+        rows = self.sample()
+        rows[-1]["close"] = float("nan")
+        with self.assertRaises(ValueError):
+            analyze(rows)
+        rows = self.sample()
+        del rows[-1]["open"]
+        with self.assertRaises(ValueError):
+            analyze(rows)
+
+    def test_inconsistent_ohlc_rejected(self):
+        rows = self.sample()
+        rows[-1]["high"] = 1
+        with self.assertRaises(ValueError):
+            analyze(rows)
+
 
 if __name__ == "__main__":
     unittest.main()
