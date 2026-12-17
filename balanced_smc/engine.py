@@ -32,11 +32,17 @@ class Analysis:
 
 
 def validate_candles(candles: Iterable[Mapping[str, float]]) -> list[dict[str, float]]:
-    """Return normalized finite OHLC rows and reject malformed candles."""
+    """Normalize finite OHLC rows; validate OHLC bounds and optional candle chronology."""
     rows = [dict(c) for c in candles]
     if len(rows) < 30:
         raise ValueError("At least 30 OHLC candles are required")
+
+    has_open_time = ["open_time" in candle for candle in rows]
+    if any(has_open_time) and not all(has_open_time):
+        raise ValueError("open_time must be present on every candle or none")
+
     normalized: list[dict[str, float]] = []
+    previous_open_time: float | None = None
     for i, candle in enumerate(rows):
         row: dict[str, float] = {}
         for key in ("open", "high", "low", "close"):
@@ -49,9 +55,20 @@ def validate_candles(candles: Iterable[Mapping[str, float]]) -> list[dict[str, f
             row[key] = value
         if row["high"] < max(row.values()) or row["low"] > min(row.values()):
             raise ValueError(f"Inconsistent OHLC values in candle {i}")
+
+        if all(has_open_time):
+            try:
+                open_time = float(candle["open_time"])
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError(f"Invalid open_time in candle {i}") from None
+            if not math.isfinite(open_time):
+                raise ValueError(f"Invalid open_time in candle {i}")
+            if previous_open_time is not None and open_time <= previous_open_time:
+                raise ValueError("Candles must be strictly ordered by open_time")
+            previous_open_time = open_time
+
         normalized.append(row)
     return normalized
-
 
 
 def _recent_liquidity_sweep(rows: list[dict[str, float]], side: str) -> tuple[int, int] | None:
