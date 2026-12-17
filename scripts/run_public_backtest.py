@@ -33,6 +33,9 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     best_opposing: list[str] = []
     best_direction = "NONE"
     best_score = -1
+    best_evidence_score = -1
+    qualified_signals_at_80_plus = 0
+    qualified_vetoes_at_80_plus = 0
     aligned_counts = {"BUY": {k: 0 for k in evidence_counts},
                       "SELL": {k: 0 for k in evidence_counts}}
     directional_cooccurrence = {
@@ -48,7 +51,13 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         if result.direction in ("BUY", "SELL"):
             directional += 1
         evidence = result.reasons
-        conflict_vetoes += int(any("Conflicting opposite-side evidence" in x for x in evidence))
+        has_conflict_veto = any("Conflicting opposite-side evidence" in x for x in evidence)
+        conflict_vetoes += int(has_conflict_veto)
+        if result.score >= 80:
+            if result.signal in ("PAPER_BUY", "PAPER_SELL"):
+                qualified_signals_at_80_plus += 1
+            elif has_conflict_veto:
+                qualified_vetoes_at_80_plus += 1
         # Count raw directional co-occurrence independently of the winning side.
         # A score of 80 requires BOS + FVG + displacement + range expansion
         # (75 points) plus a same-direction liquidity sweep (25 points).
@@ -115,10 +124,15 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         if any("liquidity sweep" in x for x in evidence): evidence_counts["liquidity_sweep"] += 1
         if any("displacement candle" in x for x in evidence): evidence_counts["displacement"] += 1
         if any("Range expansion candle" in x for x in evidence): evidence_counts["range_expansion"] += 1
-        if result.score == max(scores): best_evidence = evidence
+        if result.score > best_evidence_score:
+            best_evidence_score = result.score
+            best_evidence = list(evidence)
     return {
         "evaluated_closed_candles": len(scores),
         "directional_setups": directional,
+        "directional_candidates": directional,
+        "qualified_signals_at_80_plus": qualified_signals_at_80_plus,
+        "qualified_vetoes_at_80_plus": qualified_vetoes_at_80_plus,
         "conflict_vetoes": conflict_vetoes,
         "max_score": max(scores, default=0),
         "max_score_evidence": best_evidence,
