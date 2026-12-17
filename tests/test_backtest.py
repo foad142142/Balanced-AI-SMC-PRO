@@ -94,6 +94,23 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result["summary"]["trade_count"], 1)
         self.assertEqual(result["trades"][0]["side"], "BUY")
 
+    def test_precomputed_analyses_match_backtest_without_reanalysis(self):
+        rows = self.candles(37)
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=98.0,
+                                 score=85, reasons=["cached"])
+        cached = [None] * len(rows)
+        cached[35] = signal
+        with patch("balanced_smc.backtest.analyze", side_effect=AssertionError("should reuse cache")):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0,
+                                  precomputed_results=cached)
+        self.assertEqual(result["summary"]["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["signal_reasons"], ["cached"])
+
+    def test_precomputed_analysis_length_must_match_candles(self):
+        with self.assertRaises(ValueError):
+            run_backtest(self.candles(), precomputed_results=[None])
+
     def test_allowed_directions_validation(self):
         for value in (set(), {"LONG"}, ["BUY"]):
             with self.subTest(value=value):
