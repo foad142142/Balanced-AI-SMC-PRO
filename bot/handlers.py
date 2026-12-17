@@ -148,6 +148,12 @@ async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             item = result.timeframe_results[tf]
             lines.append(f"{tf}: {item.bias} | {item.score}/100")
         lines.append("دلایل: " + "; ".join(result.notes))
+        fake_summary = [
+            f"{tf}: {item.direction} near {item.level:g}"
+            for tf in timeframes
+            for item in result.timeframe_results[tf].fake_breakouts
+        ]
+        lines.append("هشدار شکست جعلی: " + ("; ".join(fake_summary) if fake_summary else "موردی شناسایی نشد"))
         lines.append(
             "سیگنال فقط با هم‌جهتی هر چهار تایم‌فریم و امتیاز حداقل ۸۰ صادر می‌شود."
         )
