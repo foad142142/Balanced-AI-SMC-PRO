@@ -6,6 +6,9 @@ from typing import Iterable, Mapping, Any
 import math
 
 
+SWEEP_RECENCY_BARS = 5
+
+
 @dataclass
 class Analysis:
     direction: str
@@ -44,6 +47,22 @@ def validate_candles(candles: Iterable[Mapping[str, float]]) -> list[dict[str, f
     return normalized
 
 
+
+def _recent_liquidity_sweep(rows: list[dict[str, float]], side: str) -> tuple[int, int] | None:
+    """Find the newest sweep, comparing it only with the 20 preceding candles."""
+    start = max(20, len(rows) - SWEEP_RECENCY_BARS)
+    for i in range(len(rows) - 1, start - 1, -1):
+        prior = rows[i - 20:i]
+        reference_high = max(c["high"] for c in prior)
+        reference_low = min(c["low"] for c in prior)
+        candle = rows[i]
+        if side == "BUY" and candle["low"] < reference_low and candle["close"] > reference_low:
+            return len(rows) - 1 - i, i
+        if side == "SELL" and candle["high"] > reference_high and candle["close"] < reference_high:
+            return len(rows) - 1 - i, i
+    return None
+
+
 def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             minimum_score: int = 80) -> Analysis:
     """Analyze closed candles. Pass newest candle last; do not pass a forming candle."""
@@ -73,10 +92,8 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     bearish_bos = closes[-1] < prior_low
     bullish_fvg = rows[-1]["low"] > rows[-3]["high"]
     bearish_fvg = rows[-1]["high"] < rows[-3]["low"]
-    recent_high = max(highs[-21:-1])
-    recent_low = min(lows[-21:-1])
-    bear_sweep = last["high"] > recent_high and last["close"] < recent_high
-    bull_sweep = last["low"] < recent_low and last["close"] > recent_low
+    bull_sweep = _recent_liquidity_sweep(rows, "BUY")
+    bear_sweep = _recent_liquidity_sweep(rows, "SELL")
 
     bull = (25 if bullish_bos else 0) + (20 if bullish_fvg else 0) + (25 if bull_sweep else 0)
     bear = (25 if bearish_bos else 0) + (20 if bearish_fvg else 0) + (25 if bear_sweep else 0)
@@ -96,8 +113,10 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     if bearish_bos: reasons.append("Bearish structure break")
     if bullish_fvg: reasons.append("Bullish three-candle FVG")
     if bearish_fvg: reasons.append("Bearish three-candle FVG")
-    if bull_sweep: reasons.append("Sell-side liquidity sweep / reclaim")
-    if bear_sweep: reasons.append("Buy-side liquidity sweep / rejection")
+    if bull_sweep is not None:
+        reasons.append(f"Sell-side liquidity sweep / reclaim ({bull_sweep[0]} bars ago)")
+    if bear_sweep is not None:
+        reasons.append(f"Buy-side liquidity sweep / rejection ({bear_sweep[0]} bars ago)")
     if last["close"] > last["open"] and body >= 0.5 * atr:
         reasons.append("Bullish displacement candle")
     if last["close"] < last["open"] and body >= 0.5 * atr:
