@@ -21,8 +21,26 @@ class PublicDataTests(unittest.TestCase):
         self.assertEqual(len(result), 35)
         self.assertEqual(result[0]["open"], 100.0)
 
+    def test_paginates_history_beyond_provider_page_limit(self):
+        newest_page = [fake_row(i * 60000, i * 60000 + 59999) for i in range(1000, 2000)]
+        older_page = [fake_row(999 * 60000, 999 * 60000 + 59999)]
+        class Response:
+            def __init__(self, payload): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self): return json.dumps(self.payload).encode()
+        with patch("balanced_smc.public_data.urlopen",
+                   side_effect=[Response(newest_page), Response(older_page)]) as mocked:
+            result = fetch_klines("BTCUSDT", "5m", limit=1001, now_ms=10**12)
+        self.assertEqual(len(result), 1001)
+        self.assertEqual(result[0]["open_time"], 999 * 60000)
+        self.assertEqual(result[-1]["open_time"], 1999 * 60000)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertIn("endTime=", mocked.call_args_list[1].args[0].full_url)
+
     def test_rejects_unsupported_pair_interval_and_limit(self):
-        for args in [("BTCUSD", "5m", 100), ("BTCUSDT", "2m", 100), ("BTCUSDT", "5m", 34)]:
+        for args in [("BTCUSD", "5m", 100), ("BTCUSDT", "2m", 100),
+                     ("BTCUSDT", "5m", 34), ("BTCUSDT", "5m", 5001)]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 fetch_klines(*args)
 
