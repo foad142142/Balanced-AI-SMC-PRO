@@ -9,7 +9,7 @@ Telegram-based, read-only crypto market analysis prototype. The current branch i
 - Public LBank spot and linear-futures ticker and candle data.
 - Telegram commands: `/start`, `/price`, `/candles`, and `/analyze`.
 - Initial SMC rules: confirmed swing highs/lows, BOS/CHoCH break classification, three-candle Fair Value Gaps, and swing-derived support/resistance levels.
-- Analysis score from 0–100; a directional signal is withheld unless score reaches 80.
+- Single-timeframe analysis score from 0–100; the Telegram `/analyze` command now checks H4, H1, M15 and M5 together. A directional signal is withheld unless all four timeframes agree and weighted confluence reaches 80.
 - Unit tests for authorization, LBank response handling, and SMC primitives.
 
 ## Telegram commands
@@ -18,10 +18,10 @@ Telegram-based, read-only crypto market analysis prototype. The current branch i
 - `/price BTCUSDT linear` — latest linear-futures price and 24-hour change.
 - `/candles BTCUSDT 15m spot` — latest five spot candles.
 - `/candles BTCUSDT 5m linear` — latest five linear-futures candles.
-- `/analyze BTCUSDT 15m spot` — fetches up to 300 public candles and returns the rule-based SMC summary.
-- `/analyze ETHUSDT 1h linear` — example linear-futures analysis.
+- `/analyze BTCUSDT spot` — fetches up to 300 candles for each of H4, H1, M15 and M5, then returns the multi-timeframe SMC confluence.
+- `/analyze ETHUSDT linear` — example linear-futures multi-timeframe analysis.
 
-The analysis command accepts a symbol, a supported LBank interval, and `spot` or `linear`. Defaults are BTCUSDT, 15m, and spot. The SMC engine requires at least five chronologically ordered candles; meaningful pivot confirmation requires more history.
+The multi-timeframe analysis command accepts a symbol and `spot` or `linear`. Defaults are BTCUSDT and spot. It fetches 300 candles per timeframe concurrently. A directional signal is emitted only when H4, H1, M15 and M5 all have the same directional structure bias and the weighted score (H4 30%, H1 30%, M15 25%, M5 15%) is at least 80/100. The underlying SMC engine requires at least five chronologically ordered candles per timeframe; meaningful pivot confirmation requires more history.
 
 ## Run locally
 
@@ -40,4 +40,4 @@ The analysis command accepts a symbol, a supported LBank interval, and `spot` or
 - The SMC engine is deterministic rule-based analysis, not a trained AI model. Its scoring is an initial heuristic and is not evidence of profitability.
 - The score threshold of 80/100 is a filtering rule, not a guarantee of accuracy or returns.
 - Tests mock HTTP responses. Passing CI does not prove live LBank connectivity, Telegram bot operation, or trading performance.
-- Forex data, MT5, multi-timeframe confluence, news filters, paper-trading ledger, backtesting, and adaptive optimization are not implemented yet.
+- Forex data, MT5, news filters, paper-trading ledger, backtesting, and adaptive optimization are not implemented yet. The current multi-timeframe confluence is a first deterministic implementation and has not been validated for profitability.
