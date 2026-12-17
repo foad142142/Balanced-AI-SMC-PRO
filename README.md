@@ -39,6 +39,12 @@ The bot token authenticates the bot; it is not a user access token. This starter
 - Real trading and exchange credentials are not implemented.
 - The initial prototype uses Telegram polling. Production webhook deployment needs HTTPS and a separately configured webhook secret.
 
+## Public market data
+
+A read-only LBank client is available in `market/lbank.py`. It supports spot and linear-futures K-line requests for documented intervals including 5m, 15m, 1h, and 4h. Public market data does not require exchange API keys. The client has request timeouts, input validation, response validation, and no order-placement methods.
+
+Run local unit tests with `python -m unittest discover -s tests`. These tests mock HTTP responses; they do not verify live exchange connectivity.
+
 ## Scope boundary
 
 This is a starter scaffold, not a completed trading bot. It does not connect to an exchange, place orders, calculate SMC signals, or manage a wallet.
