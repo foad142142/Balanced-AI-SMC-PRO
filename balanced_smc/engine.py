@@ -1,8 +1,10 @@
 """Deterministic OHLCV SMC/price-action analyzer. No exchange orders or live execution."""
 from __future__ import annotations
+
 from dataclasses import dataclass, asdict
 from typing import Iterable, Mapping, Any
 import math
+
 
 @dataclass
 class Analysis:
@@ -19,31 +21,42 @@ class Analysis:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
-def _validate(candles: Iterable[Mapping[str, float]]) -> list[dict[str, float]]:
+
+def validate_candles(candles: Iterable[Mapping[str, float]]) -> list[dict[str, float]]:
+    """Return normalized finite OHLC rows and reject malformed candles."""
     rows = [dict(c) for c in candles]
     if len(rows) < 30:
         raise ValueError("At least 30 OHLC candles are required")
-    for i, c in enumerate(rows):
+    normalized: list[dict[str, float]] = []
+    for i, candle in enumerate(rows):
+        row: dict[str, float] = {}
         for key in ("open", "high", "low", "close"):
-            if key not in c or not math.isfinite(float(c[key])):
+            try:
+                value = float(candle[key])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                raise ValueError(f"Invalid {key} in candle {i}") from None
+            if not math.isfinite(value):
                 raise ValueError(f"Invalid {key} in candle {i}")
-        if c["high"] < max(c["open"], c["close"], c["low"]) or c["low"] > min(c["open"], c["close"]):
+            row[key] = value
+        if row["high"] < max(row.values()) or row["low"] > min(row.values()):
             raise ValueError(f"Inconsistent OHLC values in candle {i}")
-    return rows
+        normalized.append(row)
+    return normalized
+
 
 def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             minimum_score: int = 80) -> Analysis:
     """Analyze closed candles. Pass newest candle last; do not pass a forming candle."""
-    if not 0 <= minimum_score <= 100:
-        raise ValueError("minimum_score must be between 0 and 100")
-    rows = _validate(candles)
+    if not isinstance(minimum_score, int) or not 0 <= minimum_score <= 100:
+        raise ValueError("minimum_score must be an integer between 0 and 100")
+    rows = validate_candles(candles)
     highs = [x["high"] for x in rows]
     lows = [x["low"] for x in rows]
     closes = [x["close"] for x in rows]
     last = rows[-1]
-    tr = [max(rows[i]["high"]-rows[i]["low"],
-              abs(rows[i]["high"]-closes[i-1]),
-              abs(rows[i]["low"]-closes[i-1])) for i in range(1, len(rows))]
+    tr = [max(rows[i]["high"] - rows[i]["low"],
+              abs(rows[i]["high"] - closes[i-1]),
+              abs(rows[i]["low"] - closes[i-1])) for i in range(1, len(rows))]
     atr = sum(tr[-14:]) / min(14, len(tr))
     if atr <= 0:
         atr = max(last["high"] - last["low"], 1e-9)
@@ -58,29 +71,27 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
 
     bullish_bos = closes[-1] > prior_high
     bearish_bos = closes[-1] < prior_low
-    # Three-candle fair value gap; latest completed three-candle pattern.
     bullish_fvg = rows[-1]["low"] > rows[-3]["high"]
     bearish_fvg = rows[-1]["high"] < rows[-3]["low"]
-    # Liquidity sweep / false break: wick through a recent level, close back inside.
     recent_high = max(highs[-21:-1])
     recent_low = min(lows[-21:-1])
     bear_sweep = last["high"] > recent_high and last["close"] < recent_high
     bull_sweep = last["low"] < recent_low and last["close"] > recent_low
 
-    # Directional evidence is scored independently; no signal unless >= threshold.
     bull = (25 if bullish_bos else 0) + (20 if bullish_fvg else 0) + (25 if bull_sweep else 0)
     bear = (25 if bearish_bos else 0) + (20 if bearish_fvg else 0) + (25 if bear_sweep else 0)
-    # Momentum confirmation and candle body quality.
     body = abs(last["close"] - last["open"])
-    if last["close"] > last["open"] and body >= 0.5 * atr: bull += 15
-    if last["close"] < last["open"] and body >= 0.5 * atr: bear += 15
-    # Volatility sanity: avoid assigning a signal to an unusually tiny candle.
+    if last["close"] > last["open"] and body >= 0.5 * atr:
+        bull += 15
+    if last["close"] < last["open"] and body >= 0.5 * atr:
+        bear += 15
     if last["high"] - last["low"] >= 0.25 * atr:
         bull += 15 if last["close"] > last["open"] else 0
         bear += 15 if last["close"] < last["open"] else 0
     bull, bear = min(100, bull), min(100, bear)
-    direction, score = ("BUY", bull) if bull > bear else (("SELL", bear) if bear > bull else ("NONE", max(bull,bear)))
-    reasons=[]
+    direction, score = ("BUY", bull) if bull > bear else (
+        ("SELL", bear) if bear > bull else ("NONE", max(bull, bear)))
+    reasons = []
     if bullish_bos: reasons.append("Bullish structure break")
     if bearish_bos: reasons.append("Bearish structure break")
     if bullish_fvg: reasons.append("Bullish three-candle FVG")
@@ -88,15 +99,20 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     if bull_sweep: reasons.append("Sell-side liquidity sweep / reclaim")
     if bear_sweep: reasons.append("Buy-side liquidity sweep / rejection")
     if direction == "NONE" or score < minimum_score:
-        return Analysis(direction, score, "NO_TRADE", reasons + ["Score below threshold or conflicting evidence"], None, None, None, None, timeframe)
+        return Analysis(direction, score, "NO_TRADE",
+                        reasons + ["Score below threshold or conflicting evidence"],
+                        None, None, None, None, timeframe)
     entry = last["close"]
     if direction == "BUY":
         sl = min(last["low"], entry - atr)
         risk = entry - sl
-        return Analysis(direction, score, "PAPER_BUY", reasons, entry, sl, entry + risk, entry + 2*risk, timeframe)
+        return Analysis(direction, score, "PAPER_BUY", reasons, entry, sl,
+                        entry + risk, entry + 2*risk, timeframe)
     sl = max(last["high"], entry + atr)
     risk = sl - entry
-    return Analysis(direction, score, "PAPER_SELL", reasons, entry, sl, entry - risk, entry - 2*risk, timeframe)
+    return Analysis(direction, score, "PAPER_SELL", reasons, entry, sl,
+                    entry - risk, entry - 2*risk, timeframe)
+
 
 def analyze_multi_timeframe(data: Mapping[str, Iterable[Mapping[str, float]]],
                             minimum_score: int = 80) -> dict[str, dict[str, Any]]:
