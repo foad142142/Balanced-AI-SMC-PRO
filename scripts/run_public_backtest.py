@@ -227,6 +227,41 @@ def main() -> None:
                       f"PF={summary['profit_factor']}, "
                       f"win rate={summary['win_rate_pct']:.1f}%")
 
+            # Chronological holdout: no strategy tuning on the final 30% of candles.
+            # The first 35 candles of the holdout slice are context only, so the
+            # first evaluated signal is formed inside the holdout period.
+            split_index = int(len(candles) * 0.70)
+            periods = {
+                "train_70": candles[:split_index],
+                "holdout_30": candles[split_index - 35:],
+            }
+            for period_name, period_candles in periods.items():
+                period_diagnostics = diagnose_signals(period_candles, frame)
+                for scenario, directions in scenarios.items():
+                    report = run_backtest(
+                        period_candles, timeframe=frame, fee_rate=args.fee_rate,
+                        allowed_directions=directions,
+                    )
+                    report["market"] = symbol
+                    report["data_source"] = "Binance Spot public market-data endpoint"
+                    report["candle_count"] = len(period_candles)
+                    report["first_open_time_ms"] = period_candles[0]["open_time"]
+                    report["last_open_time_ms"] = period_candles[-1]["open_time"]
+                    report["research_scenario"] = scenario
+                    report["allowed_directions"] = sorted(directions) if directions else ["BUY", "SELL"]
+                    report["evaluation_period"] = period_name
+                    report["signal_diagnostics"] = period_diagnostics
+                    filename = f"{symbol}_{frame}_{period_name}_{scenario}.json"
+                    (out / filename).write_text(
+                        json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+                    )
+                    summary = report["summary"]
+                    print(f"{symbol} {frame} {period_name} {scenario}: "
+                          f"{summary['trade_count']} trades, "
+                          f"net R={summary['net_r']:.3f}, "
+                          f"PF={summary['profit_factor']}, "
+                          f"win rate={summary['win_rate_pct']:.1f}%")
+
 
 if __name__ == "__main__":
     main()
