@@ -14,6 +14,7 @@ class SignalDiagnosticsTests(unittest.TestCase):
         result = SimpleNamespace(
             score=80,
             direction="BUY",
+            signal="PAPER_BUY",
             reasons=[
                 "Bullish structure break",
                 "Bullish three-candle FVG",
