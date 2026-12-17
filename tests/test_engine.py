@@ -70,6 +70,16 @@ class EngineTests(unittest.TestCase):
         result = analyze(rows)
         self.assertLess(result.score, 80)
 
+    def test_small_candle_range_does_not_count_as_expansion(self):
+        rows = self.sample()
+        previous_close = rows[-2]["close"]
+        rows[-1] = {"open": previous_close - 0.05,
+                    "high": previous_close + 0.10,
+                    "low": previous_close - 0.10,
+                    "close": previous_close + 0.05}
+        result = analyze(rows, minimum_score=0)
+        self.assertNotIn("Range expansion candle", result.reasons)
+
     def test_insufficient_candles_rejected(self):
         with self.assertRaises(ValueError):
             analyze(self.sample()[:10])
