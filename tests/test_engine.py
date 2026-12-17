@@ -1,5 +1,18 @@
 import unittest
+from unittest import mock
 from balanced_smc.engine import analyze, analyze_multi_timeframe, validate_candles
+
+    def test_material_opposing_evidence_vetoes_signal(self):
+        rows = self._setup_with_sweep("BUY", sweep_age=2)
+        # Inject a bearish liquidity sweep as independent contrary evidence.
+        rows[33] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
+        # The public analyzer must not promote a score-qualified direction when
+        # the opposite side independently reaches the two-factor veto threshold.
+        with mock.patch("balanced_smc.engine._recent_liquidity_sweep",
+                                 side_effect=[None, (1, 34)]):
+            result = analyze(rows)
+        self.assertEqual(result.signal, "NO_TRADE")
+        self.assertTrue(any("Conflicting opposite-side evidence" in x for x in result.reasons))
 
 
 class EngineTests(unittest.TestCase):
