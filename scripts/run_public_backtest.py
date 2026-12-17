@@ -32,6 +32,12 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     best_direction = "NONE"
     aligned_counts = {"BUY": {k: 0 for k in evidence_counts},
                       "SELL": {k: 0 for k in evidence_counts}}
+    directional_cooccurrence = {
+        "bullish_sweep": 0, "bearish_sweep": 0,
+        "bullish_full_base": 0, "bearish_full_base": 0,
+        "bullish_full_base_with_sweep": 0,
+        "bearish_full_base_with_sweep": 0,
+    }
     for end in range(warmup, len(candles)):
         window = candles[:end + 1]
         result = analyze(window, timeframe=timeframe, minimum_score=0)
@@ -39,6 +45,31 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         if result.direction in ("BUY", "SELL"):
             directional += 1
         evidence = result.reasons
+        # Count raw directional co-occurrence independently of the winning side.
+        # A score of 80 requires BOS + FVG + displacement + range expansion
+        # (75 points) plus a same-direction liquidity sweep (25 points).
+        bull_base = (
+            "Bullish structure break" in evidence
+            and "Bullish three-candle FVG" in evidence
+            and "Bullish displacement candle" in evidence
+            and "Range expansion candle" in evidence
+            and window[-1]["close"] > window[-1]["open"]
+        )
+        bear_base = (
+            "Bearish structure break" in evidence
+            and "Bearish three-candle FVG" in evidence
+            and "Bearish displacement candle" in evidence
+            and "Range expansion candle" in evidence
+            and window[-1]["close"] < window[-1]["open"]
+        )
+        bull_sweep = any("Sell-side liquidity sweep" in x for x in evidence)
+        bear_sweep = any("Buy-side liquidity sweep" in x for x in evidence)
+        directional_cooccurrence["bullish_sweep"] += int(bull_sweep)
+        directional_cooccurrence["bearish_sweep"] += int(bear_sweep)
+        directional_cooccurrence["bullish_full_base"] += int(bull_base)
+        directional_cooccurrence["bearish_full_base"] += int(bear_base)
+        directional_cooccurrence["bullish_full_base_with_sweep"] += int(bull_base and bull_sweep)
+        directional_cooccurrence["bearish_full_base_with_sweep"] += int(bear_base and bear_sweep)
         # Count evidence only when it supports the scored direction. The engine's
         # reasons list can contain bullish and bearish evidence simultaneously.
         if result.direction in ("BUY", "SELL"):
@@ -90,6 +121,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         "max_score_aligned_evidence": best_aligned,
         "max_score_opposing_evidence": best_opposing,
         "aligned_evidence_occurrences": aligned_counts,
+        "directional_cooccurrence": directional_cooccurrence,
         "evidence_occurrences": evidence_counts,
         "setups_at_score_60_plus": sum(1 for s in scores if s >= 60),
         "setups_at_score_70_plus": sum(1 for s in scores if s >= 70),
