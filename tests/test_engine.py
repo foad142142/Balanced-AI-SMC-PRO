@@ -1,6 +1,7 @@
 import unittest
 from unittest import mock
-from balanced_smc.engine import analyze, analyze_multi_timeframe, validate_candles
+from balanced_smc.engine import (OPPOSING_EVIDENCE_VETO_SCORE, _has_material_opposing_evidence,
+                                 analyze, analyze_multi_timeframe, validate_candles)
 
 class EngineTests(unittest.TestCase):
     def sample(self):
@@ -27,6 +28,13 @@ class EngineTests(unittest.TestCase):
         else:
             rows.append({"open": 98.0, "high": 98.5, "low": 96.0, "close": 96.2})
         return rows
+
+    def test_opposing_evidence_veto_threshold_is_exactly_45(self):
+        self.assertEqual(OPPOSING_EVIDENCE_VETO_SCORE, 45)
+        self.assertFalse(_has_material_opposing_evidence("BUY", 44))
+        self.assertTrue(_has_material_opposing_evidence("BUY", 45))
+        self.assertTrue(_has_material_opposing_evidence("SELL", 45))
+        self.assertFalse(_has_material_opposing_evidence("NONE", 100))
 
     def test_material_opposing_evidence_vetoes_signal(self):
         rows = self._setup_with_sweep("BUY", sweep_age=2)
