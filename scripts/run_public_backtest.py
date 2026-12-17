@@ -22,15 +22,29 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     """Measure score availability without changing the production threshold."""
     scores: list[int] = []
     directional = 0
+    evidence_counts = {
+        "bos": 0, "fvg": 0, "liquidity_sweep": 0,
+        "displacement": 0, "range_expansion": 0,
+    }
+    best_evidence: list[str] = []
     for end in range(warmup, len(candles)):
         result = analyze(candles[:end + 1], timeframe=timeframe, minimum_score=0)
         scores.append(result.score)
         if result.direction in ("BUY", "SELL"):
             directional += 1
+        evidence = result.reasons
+        if any("structure break" in x for x in evidence): evidence_counts["bos"] += 1
+        if any("FVG" in x for x in evidence): evidence_counts["fvg"] += 1
+        if any("liquidity sweep" in x for x in evidence): evidence_counts["liquidity_sweep"] += 1
+        if any("displacement candle" in x for x in evidence): evidence_counts["displacement"] += 1
+        if any("Range expansion candle" in x for x in evidence): evidence_counts["range_expansion"] += 1
+        if result.score == max(scores): best_evidence = evidence
     return {
         "evaluated_closed_candles": len(scores),
         "directional_setups": directional,
         "max_score": max(scores, default=0),
+        "max_score_evidence": best_evidence,
+        "evidence_occurrences": evidence_counts,
         "setups_at_score_60_plus": sum(1 for s in scores if s >= 60),
         "setups_at_score_70_plus": sum(1 for s in scores if s >= 70),
         "setups_at_score_80_plus": sum(1 for s in scores if s >= 80),
