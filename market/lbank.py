@@ -92,9 +92,18 @@ class LBankMarketData:
         """Fetch recent candles. category='linear' selects futures market data."""
         self._validate(category, symbol, interval, limit)
         url = f"{self.base_url}/api/v3/market/kline"
+        normalized_symbol = symbol.strip().replace("/", "").replace("_", "")
+        if not normalized_symbol.isalnum():
+            raise ValueError("symbol contains unsupported characters")
+        if category == "spot":
+            normalized_symbol = normalized_symbol.lower()
+            if normalized_symbol.endswith("usdt"):
+                normalized_symbol = normalized_symbol[:-4] + "_usdt"
+        else:
+            normalized_symbol = normalized_symbol.upper()
         params = {
             "category": category,
-            "symbol": symbol.strip().upper(),
+            "symbol": normalized_symbol,
             "interval": interval,
             "limit": limit,
         }
