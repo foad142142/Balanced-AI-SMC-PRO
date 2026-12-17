@@ -3,7 +3,8 @@ import logging
 
 from telegram.ext import Application, CommandHandler
 
-from bot.handlers import start_command
+from bot.handlers import candles_command, price_command, start_command
+from market.lbank import LBankMarketData
 from security.config import load_settings
 
 
@@ -20,7 +21,10 @@ def main() -> None:
     )
     application = Application.builder().token(settings.telegram_bot_token).build()
     application.bot_data["settings"] = settings
+    application.bot_data["market_client"] = LBankMarketData()
     application.add_handler(CommandHandler("start", start_command))
+    application.add_handler(CommandHandler("price", price_command))
+    application.add_handler(CommandHandler("candles", candles_command))
     application.run_polling()
 
 
