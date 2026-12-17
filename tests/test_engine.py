@@ -2,20 +2,6 @@ import unittest
 from unittest import mock
 from balanced_smc.engine import analyze, analyze_multi_timeframe, validate_candles
 
-    def test_material_opposing_evidence_vetoes_signal(self):
-        rows = self._setup_with_sweep("BUY", sweep_age=2)
-        # Inject a bearish liquidity sweep as independent contrary evidence.
-        rows[33] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
-        # The public analyzer must not promote a score-qualified direction when
-        # the opposite side independently reaches the two-factor veto threshold.
-        with mock.patch("balanced_smc.engine._recent_liquidity_sweep",
-                         side_effect=[None, (1, 34)]), \
-             mock.patch("balanced_smc.engine.OPPOSING_EVIDENCE_VETO_SCORE", 25):
-            result = analyze(rows)
-        self.assertEqual(result.signal, "NO_TRADE")
-        self.assertTrue(any("Conflicting opposite-side evidence" in x for x in result.reasons))
-
-
 class EngineTests(unittest.TestCase):
     def sample(self):
         return [{"open":100+i*.1,"high":101+i*.1,"low":99+i*.1,"close":100.2+i*.1} for i in range(35)]
@@ -41,6 +27,20 @@ class EngineTests(unittest.TestCase):
         else:
             rows.append({"open": 98.0, "high": 98.5, "low": 96.0, "close": 96.2})
         return rows
+
+    def test_material_opposing_evidence_vetoes_signal(self):
+        rows = self._setup_with_sweep("BUY", sweep_age=2)
+        # Inject a bearish liquidity sweep as independent contrary evidence.
+        rows[33] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
+        # The public analyzer must not promote a score-qualified direction when
+        # the opposite side independently reaches the two-factor veto threshold.
+        with mock.patch("balanced_smc.engine._recent_liquidity_sweep",
+                         side_effect=[None, (1, 34)]), \
+             mock.patch("balanced_smc.engine.OPPOSING_EVIDENCE_VETO_SCORE", 25):
+            result = analyze(rows)
+        self.assertEqual(result.signal, "NO_TRADE")
+        self.assertTrue(any("Conflicting opposite-side evidence" in x for x in result.reasons))
+
 
     def test_recent_prior_sell_side_sweep_confirms_bullish_setup(self):
         result = analyze(self._setup_with_sweep("BUY", sweep_age=2))
