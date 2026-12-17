@@ -61,14 +61,27 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         side = result.direction
         entry_i = i + 1
         entry = rows[entry_i]["open"]
-        risk = abs(float(result.entry) - float(result.stop_loss))
-        if risk <= 0:
+        # Keep the structural stop produced by the signal. Re-centering it
+        # around the next candle's open would silently widen/move the stop
+        # after a price gap and can make historical results too optimistic.
+        stop = float(result.stop_loss)
+        if side == "BUY":
+            # If the market opens at/below the planned stop, the setup is invalid
+            # at entry; do not manufacture a fresh stop below the gap.
+            if entry <= stop:
+                i += 1
+                continue
+            risk = entry - stop
+            target = entry + float(target_r) * risk
+        else:
+            if entry >= stop:
+                i += 1
+                continue
+            risk = stop - entry
+            target = entry - float(target_r) * risk
+        if not math.isfinite(risk) or risk <= 0:
             i += 1
             continue
-        if side == "BUY":
-            stop, target = entry-risk, entry+float(target_r)*risk
-        else:
-            stop, target = entry+risk, entry-float(target_r)*risk
 
         exit_i = len(rows)-1
         exit_price = rows[exit_i]["close"]
