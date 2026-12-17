@@ -188,7 +188,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=1000, help="closed candles per market/timeframe (35-1000)")
+    parser.add_argument("--limit", type=int, default=5000, help="closed candles per market/timeframe (35-5000; downloaded in pages)")
     parser.add_argument("--fee-rate", type=float, default=0.0005, help="fee per side; default 5 bps")
     parser.add_argument("--output", default="reports/public_backtests", help="output directory")
     args = parser.parse_args()
