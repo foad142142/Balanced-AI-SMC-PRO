@@ -7,6 +7,7 @@ import math
 
 
 SWEEP_RECENCY_BARS = 5
+OPPOSING_EVIDENCE_VETO_SCORE = 45  # two independent structural signals (BOS + FVG)
 
 
 @dataclass
@@ -108,6 +109,8 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     bull, bear = min(100, bull), min(100, bear)
     direction, score = ("BUY", bull) if bull > bear else (
         ("SELL", bear) if bear > bull else ("NONE", max(bull, bear)))
+    opposing_score = bear if direction == "BUY" else (bull if direction == "SELL" else 0)
+    material_conflict = direction != "NONE" and opposing_score >= OPPOSING_EVIDENCE_VETO_SCORE
     reasons = []
     if bullish_bos: reasons.append("Bullish structure break")
     if bearish_bos: reasons.append("Bearish structure break")
@@ -123,6 +126,13 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         reasons.append("Bearish displacement candle")
     if last["high"] - last["low"] >= 0.25 * atr:
         reasons.append("Range expansion candle")
+    if material_conflict:
+        reasons.append(
+            f"Conflicting opposite-side evidence ({opposing_score}/100; "
+            f"veto threshold {OPPOSING_EVIDENCE_VETO_SCORE})"
+        )
+        return Analysis(direction, score, "NO_TRADE", reasons,
+                        None, None, None, None, timeframe)
     if direction == "NONE" or score < minimum_score:
         return Analysis(direction, score, "NO_TRADE",
                         reasons + ["Score below threshold or conflicting evidence"],
