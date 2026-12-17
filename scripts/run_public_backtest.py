@@ -32,6 +32,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     best_aligned: list[str] = []
     best_opposing: list[str] = []
     best_direction = "NONE"
+    best_score = -1
     aligned_counts = {"BUY": {k: 0 for k in evidence_counts},
                       "SELL": {k: 0 for k in evidence_counts}}
     directional_cooccurrence = {
@@ -88,14 +89,13 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
                                      (result.direction == "SELL" and is_sell)) else opposing
                 if is_buy or is_sell:
                     target.append(item)
-            best_candidate = result.score == max(scores)
             if result.direction == "BUY":
                 for key, marker in (("bos", "Bullish structure break"),
                                     ("fvg", "Bullish three-candle FVG"),
                                     ("liquidity_sweep", "Sell-side liquidity sweep"),
                                     ("displacement", "Bullish displacement candle"),
                                     ("range_expansion", "Range expansion candle")):
-                    if marker in evidence and (key != "range_expansion" or window[-1]["close"] > window[-1]["open"]):
+                    if any(item.startswith(marker) for item in evidence) and (key != "range_expansion" or window[-1]["close"] > window[-1]["open"]):
                         aligned_counts["BUY"][key] += 1
             else:
                 for key, marker in (("bos", "Bearish structure break"),
@@ -103,9 +103,10 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
                                     ("liquidity_sweep", "Buy-side liquidity sweep"),
                                     ("displacement", "Bearish displacement candle"),
                                     ("range_expansion", "Range expansion candle")):
-                    if marker in evidence and (key != "range_expansion" or window[-1]["close"] < window[-1]["open"]):
+                    if any(item.startswith(marker) for item in evidence) and (key != "range_expansion" or window[-1]["close"] < window[-1]["open"]):
                         aligned_counts["SELL"][key] += 1
-            if best_candidate:
+            if result.score > best_score:
+                best_score = result.score
                 best_direction = result.direction
                 best_aligned = aligned
                 best_opposing = opposing
