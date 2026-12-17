@@ -1,4 +1,7 @@
-"""Download public BTC/ETH candles and produce research-only backtest reports."""
+"""Download public BTC/ETH candles and produce research-only backtest reports.
+
+Invoked by the public-backtest GitHub Actions workflow.
+"""
 from __future__ import annotations
 import argparse
 import json
