@@ -98,6 +98,12 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     if bearish_fvg: reasons.append("Bearish three-candle FVG")
     if bull_sweep: reasons.append("Sell-side liquidity sweep / reclaim")
     if bear_sweep: reasons.append("Buy-side liquidity sweep / rejection")
+    if last["close"] > last["open"] and body >= 0.5 * atr:
+        reasons.append("Bullish displacement candle")
+    if last["close"] < last["open"] and body >= 0.5 * atr:
+        reasons.append("Bearish displacement candle")
+    if last["high"] - last["low"] >= 0.25 * atr:
+        reasons.append("Range expansion candle")
     if direction == "NONE" or score < minimum_score:
         return Analysis(direction, score, "NO_TRADE",
                         reasons + ["Score below threshold or conflicting evidence"],
