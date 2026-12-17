@@ -80,5 +80,25 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["by_exit_reason"]["end_of_data"]["trade_count"], 1)
         json.dumps(result, allow_nan=False)
 
+    def test_allowed_directions_filters_only_research_side(self):
+        rows = self.candles(38)
+        signals = [
+            SimpleNamespace(signal="PAPER_BUY", direction="BUY", entry=100.0,
+                            stop_loss=98.0, score=85, reasons=[]),
+            SimpleNamespace(signal="PAPER_SELL", direction="SELL", entry=100.0,
+                            stop_loss=102.0, score=85, reasons=[]),
+        ]
+        with patch("balanced_smc.backtest.analyze", side_effect=signals):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0,
+                                  allowed_directions={"BUY"})
+        self.assertEqual(result["summary"]["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["side"], "BUY")
+
+    def test_allowed_directions_validation(self):
+        for value in (set(), {"LONG"}, ["BUY"]):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    run_backtest(self.candles(), allowed_directions=value)
+
 if __name__ == "__main__":
     unittest.main()
