@@ -47,4 +47,15 @@ Run local unit tests with `python -m unittest discover -s tests`. These tests mo
 
 ## Scope boundary
 
+## Telegram market commands
+
+After configuring the bot token and your Telegram numeric user ID:
+
+- `/price BTCUSDT spot` — latest spot price and 24-hour change.
+- `/price BTCUSDT linear` — latest linear-futures price and 24-hour change.
+- `/candles BTCUSDT 15m spot` — latest five spot candles.
+- `/candles BTCUSDT 5m linear` — latest five linear-futures candles.
+
+The commands use LBank's public V3 market endpoints at `https://openapi.lbank.com`. Public market data does not require API keys. The integration is read-only; it cannot place or cancel orders.
+
 This is a starter scaffold, not a completed trading bot. It does not connect to an exchange, place orders, calculate SMC signals, or manage a wallet.
