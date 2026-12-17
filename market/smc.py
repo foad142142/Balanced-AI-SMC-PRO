@@ -34,6 +34,14 @@ class StructureBreak:
 
 
 @dataclass(frozen=True)
+class FakeBreakout:
+    direction: str  # reversal direction after a wick sweep
+    level: float
+    candle_index: int
+    swept_extreme: float
+
+
+@dataclass(frozen=True)
 class Analysis:
     bias: str
     score: int
@@ -44,6 +52,7 @@ class Analysis:
     support: tuple[float, ...]
     resistance: tuple[float, ...]
     notes: tuple[str, ...]
+    fake_breakouts: tuple[FakeBreakout, ...] = ()
 
 
 def _validate(candles: Sequence[Candle]) -> None:
@@ -114,6 +123,37 @@ def detect_structure_breaks(candles: Sequence[Candle], swings: Sequence[Swing]) 
     return result
 
 
+def detect_fake_breakouts(
+    candles: Sequence[Candle], swings: Sequence[Swing],
+    min_penetration_pct: float = 0.0005,
+) -> list[FakeBreakout]:
+    """Find wick sweeps that close back inside the latest confirmed swing level.
+
+    Direction is the potential reversal direction. This is a rejection warning,
+    not a confirmed reversal or standalone trading signal.
+    """
+    _validate(candles)
+    if min_penetration_pct < 0:
+        raise ValueError("min_penetration_pct must be non-negative")
+    latest, previous = candles[-1], candles[-2]
+    found: list[FakeBreakout] = []
+    highs = [x for x in swings if x.kind == "high" and x.index < len(candles)-1]
+    lows = [x for x in swings if x.kind == "low" and x.index < len(candles)-1]
+    if highs:
+        level = highs[-1].price
+        penetration = (latest.high - level) / max(abs(level), 1e-12)
+        if (latest.high > level and latest.close < level and previous.close <= level
+                and penetration >= min_penetration_pct):
+            found.append(FakeBreakout("bearish", level, len(candles)-1, latest.high))
+    if lows:
+        level = lows[-1].price
+        penetration = (level - latest.low) / max(abs(level), 1e-12)
+        if (latest.low < level and latest.close > level and previous.close >= level
+                and penetration >= min_penetration_pct):
+            found.append(FakeBreakout("bullish", level, len(candles)-1, latest.low))
+    return found
+
+
 def cluster_levels(
     candles: Sequence[Candle], swings: Sequence[Swing], tolerance_pct: float = 0.003
 ) -> tuple[list[float], list[float]]:
@@ -142,6 +182,7 @@ def analyze(candles: Sequence[Candle], signal_threshold: int = 80) -> Analysis:
         raise ValueError("signal_threshold must be between 0 and 100")
     swings = find_swings(candles)
     breaks = detect_structure_breaks(candles, swings)
+    fake_breakouts = detect_fake_breakouts(candles, swings)
     fvgs = find_fvgs(candles)
     support, resistance = cluster_levels(candles, swings)
     latest_break = breaks[-1] if breaks else None
@@ -151,6 +192,12 @@ def analyze(candles: Sequence[Candle], signal_threshold: int = 80) -> Analysis:
     if latest_break:
         score += 45
         notes.append(f"{latest_break.kind} {latest_break.direction} break")
+    opposing_fake = next((x for x in reversed(fake_breakouts) if x.direction != bias), None)
+    if opposing_fake and bias != "neutral":
+        score = max(0, score - 20)
+        notes.append(f"Opposing {opposing_fake.direction} fake-breakout warning (-20)")
+    for fake in fake_breakouts:
+        notes.append(f"{fake.direction} fake breakout near {fake.level:g}; rejection only")
     aligned_gap = next((g for g in reversed(fvgs) if g.direction == bias), None)
     if aligned_gap and bias != "neutral":
         score += 25
@@ -178,4 +225,5 @@ def analyze(candles: Sequence[Candle], signal_threshold: int = 80) -> Analysis:
         bias=bias, score=score, signal=signal, swings=tuple(swings),
         breaks=tuple(breaks), fvgs=tuple(fvgs), support=tuple(support),
         resistance=tuple(resistance), notes=tuple(notes),
+        fake_breakouts=tuple(fake_breakouts),
     )
