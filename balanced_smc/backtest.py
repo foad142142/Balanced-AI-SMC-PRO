@@ -1,13 +1,16 @@
 """Candle-by-candle historical backtest for the SMC research engine.
 
-Signals are computed only from candles already closed. Entries occur at the
-next candle open. If stop and target are both touched in one candle, stop is
-assumed first (conservative OHLC-only handling).
+Signals use closed candles only and entries occur at the next candle open.
+If stop and target are both touched in one candle, stop is assumed first.
+A stop gapped through at candle open is filled at that open, not at the
+unreachable stop price. This remains an OHLC-only approximation.
 """
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 from typing import Iterable, Mapping, Any
-from .engine import analyze
+import math
+from .engine import analyze, validate_candles
+
 
 @dataclass
 class Trade:
@@ -25,22 +28,27 @@ class Trade:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+
 def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  minimum_score: int = 80, warmup: int = 35,
                  target_r: float = 2.0, fee_rate: float = 0.0) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
-    fee_rate is the proportional fee per side (e.g. 0.0005 = 5 bps).
-    This simple simulator excludes spread, funding, slippage and partial fills.
+    fee_rate is the proportional fee per side (0.0005 = 5 bps).
+    Spread, funding, slippage beyond stop gaps, partial fills and market impact
+    are not modeled.
     """
-    rows = [dict(c) for c in candles]
-    if warmup < 30 or len(rows) <= warmup:
-        raise ValueError("Need more than warmup candles; warmup must be at least 30")
-    if target_r <= 0 or fee_rate < 0 or fee_rate >= 0.1:
-        raise ValueError("target_r must be positive and fee_rate in [0, 0.1)")
-    # Validate every candle using the same engine validation path.
-    from .engine import _validate
-    rows = _validate(rows)
+    if not isinstance(minimum_score, int) or not 0 <= minimum_score <= 100:
+        raise ValueError("minimum_score must be an integer between 0 and 100")
+    if not isinstance(warmup, int) or warmup < 30:
+        raise ValueError("warmup must be an integer of at least 30")
+    if not math.isfinite(float(target_r)) or target_r <= 0:
+        raise ValueError("target_r must be finite and positive")
+    if not math.isfinite(float(fee_rate)) or fee_rate < 0 or fee_rate >= 0.1:
+        raise ValueError("fee_rate must be finite and in [0, 0.1)")
+    rows = validate_candles(candles)
+    if len(rows) <= warmup:
+        raise ValueError("Need more than warmup candles")
 
     trades: list[Trade] = []
     i = warmup
@@ -52,29 +60,33 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
 
         side = result.direction
         entry_i = i + 1
-        entry = float(rows[entry_i]["open"])
-        # Preserve signal risk distance; anchor stop/target to next-open fill.
+        entry = rows[entry_i]["open"]
         risk = abs(float(result.entry) - float(result.stop_loss))
         if risk <= 0:
             i += 1
             continue
         if side == "BUY":
-            stop, target = entry-risk, entry+target_r*risk
+            stop, target = entry-risk, entry+float(target_r)*risk
         else:
-            stop, target = entry+risk, entry-target_r*risk
+            stop, target = entry+risk, entry-float(target_r)*risk
 
         exit_i = len(rows)-1
-        exit_price = float(rows[exit_i]["close"])
+        exit_price = rows[exit_i]["close"]
         reason = "end_of_data"
         for j in range(entry_i, len(rows)):
             candle = rows[j]
+            # A gap through the stop fills at the open, which is worse than stop.
+            if side == "BUY" and candle["open"] <= stop:
+                exit_i, exit_price, reason = j, candle["open"], "stop_gap"
+                break
+            if side == "SELL" and candle["open"] >= stop:
+                exit_i, exit_price, reason = j, candle["open"], "stop_gap"
+                break
             if side == "BUY":
-                stop_hit = float(candle["low"]) <= stop
-                target_hit = float(candle["high"]) >= target
+                stop_hit, target_hit = candle["low"] <= stop, candle["high"] >= target
             else:
-                stop_hit = float(candle["high"]) >= stop
-                target_hit = float(candle["low"]) <= target
-            if stop_hit:  # conservative tie-break if both levels touched
+                stop_hit, target_hit = candle["high"] >= stop, candle["low"] <= target
+            if stop_hit:
                 exit_i, exit_price, reason = j, stop, "stop_loss"
                 break
             if target_hit:
@@ -82,8 +94,7 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                 break
 
         gross_r = ((exit_price-entry)/risk) if side == "BUY" else ((entry-exit_price)/risk)
-        # Approximate round-trip fee in R units, based on entry and exit notionals.
-        fee_r = fee_rate * (abs(entry) + abs(exit_price)) / risk
+        fee_r = float(fee_rate) * (abs(entry) + abs(exit_price)) / risk
         net_r = gross_r - fee_r
         trades.append(Trade(side, i, entry_i, exit_i, entry, exit_price,
                             stop, target, net_r, reason))
@@ -92,12 +103,10 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     wins = sum(t.outcome_r > 0 for t in trades)
     losses = sum(t.outcome_r < 0 for t in trades)
     total_r = sum(t.outcome_r for t in trades)
-    gross_positive = sum(t.outcome_r for t in trades if t.outcome_r > 0)
-    gross_negative = -sum(t.outcome_r for t in trades if t.outcome_r < 0)
-    profit_factor = (gross_positive / gross_negative) if gross_negative else (float("inf") if gross_positive else 0.0)
-    equity = 0.0
-    peak = 0.0
-    max_drawdown_r = 0.0
+    positive = sum(t.outcome_r for t in trades if t.outcome_r > 0)
+    negative = -sum(t.outcome_r for t in trades if t.outcome_r < 0)
+    profit_factor = positive / negative if negative else None
+    equity = peak = max_drawdown_r = 0.0
     for trade in trades:
         equity += trade.outcome_r
         peak = max(peak, equity)
@@ -109,15 +118,17 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             "trade_count": len(trades),
             "wins": wins,
             "losses": losses,
-            "win_rate_pct": (100.0*wins/len(trades)) if trades else 0.0,
+            "win_rate_pct": 100.0*wins/len(trades) if trades else 0.0,
             "net_r": total_r,
             "profit_factor": profit_factor,
+            "profit_factor_status": "no_losses" if not negative and positive else (
+                "no_trades_or_no_profit" if not negative else "finite"),
             "max_drawdown_r": max_drawdown_r,
-            "fee_rate_per_side": fee_rate,
+            "fee_rate_per_side": float(fee_rate),
             "assumptions": [
                 "Signal uses closed candles only; entry is next candle open.",
-                "Stop is assumed hit first when stop and target touch in the same candle.",
-                "Spread, slippage, funding, partial fills and market impact are excluded."
+                "A stop gap fills at the candle open; intrabar stop/target ties resolve stop-first.",
+                "Spread, funding, partial fills and market impact are excluded."
             ]
         }
     }
