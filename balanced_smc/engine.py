@@ -10,6 +10,11 @@ SWEEP_RECENCY_BARS = 5
 OPPOSING_EVIDENCE_VETO_SCORE = 45  # two independent structural signals (BOS + FVG)
 
 
+def _has_material_opposing_evidence(direction: str, opposing_score: int) -> bool:
+    """Return whether contrary evidence is strong enough to veto a directional signal."""
+    return direction != "NONE" and opposing_score >= OPPOSING_EVIDENCE_VETO_SCORE
+
+
 @dataclass
 class Analysis:
     direction: str
@@ -110,7 +115,7 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     direction, score = ("BUY", bull) if bull > bear else (
         ("SELL", bear) if bear > bull else ("NONE", max(bull, bear)))
     opposing_score = bear if direction == "BUY" else (bull if direction == "SELL" else 0)
-    material_conflict = direction != "NONE" and opposing_score >= OPPOSING_EVIDENCE_VETO_SCORE
+    material_conflict = _has_material_opposing_evidence(direction, opposing_score)
     reasons = []
     if bullish_bos: reasons.append("Bullish structure break")
     if bearish_bos: reasons.append("Bearish structure break")
