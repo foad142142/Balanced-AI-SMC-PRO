@@ -27,12 +27,54 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         "displacement": 0, "range_expansion": 0,
     }
     best_evidence: list[str] = []
+    best_aligned: list[str] = []
+    best_opposing: list[str] = []
+    best_direction = "NONE"
+    aligned_counts = {"BUY": {k: 0 for k in evidence_counts},
+                      "SELL": {k: 0 for k in evidence_counts}}
     for end in range(warmup, len(candles)):
-        result = analyze(candles[:end + 1], timeframe=timeframe, minimum_score=0)
+        window = candles[:end + 1]
+        result = analyze(window, timeframe=timeframe, minimum_score=0)
         scores.append(result.score)
         if result.direction in ("BUY", "SELL"):
             directional += 1
         evidence = result.reasons
+        # Count evidence only when it supports the scored direction. The engine's
+        # reasons list can contain bullish and bearish evidence simultaneously.
+        if result.direction in ("BUY", "SELL"):
+            aligned = []
+            opposing = []
+            for item in evidence:
+                is_buy = item.startswith("Bullish") or item.startswith("Sell-side liquidity")
+                is_sell = item.startswith("Bearish") or item.startswith("Buy-side liquidity")
+                if item == "Range expansion candle":
+                    is_buy = window[-1]["close"] > window[-1]["open"]
+                    is_sell = window[-1]["close"] < window[-1]["open"]
+                target = aligned if ((result.direction == "BUY" and is_buy) or
+                                     (result.direction == "SELL" and is_sell)) else opposing
+                if is_buy or is_sell:
+                    target.append(item)
+            best_candidate = result.score == max(scores)
+            if result.direction == "BUY":
+                for key, marker in (("bos", "Bullish structure break"),
+                                    ("fvg", "Bullish three-candle FVG"),
+                                    ("liquidity_sweep", "Sell-side liquidity sweep"),
+                                    ("displacement", "Bullish displacement candle"),
+                                    ("range_expansion", "Range expansion candle")):
+                    if marker in evidence and (key != "range_expansion" or window[-1]["close"] > window[-1]["open"]):
+                        aligned_counts["BUY"][key] += 1
+            else:
+                for key, marker in (("bos", "Bearish structure break"),
+                                    ("fvg", "Bearish three-candle FVG"),
+                                    ("liquidity_sweep", "Buy-side liquidity sweep"),
+                                    ("displacement", "Bearish displacement candle"),
+                                    ("range_expansion", "Range expansion candle")):
+                    if marker in evidence and (key != "range_expansion" or window[-1]["close"] < window[-1]["open"]):
+                        aligned_counts["SELL"][key] += 1
+            if best_candidate:
+                best_direction = result.direction
+                best_aligned = aligned
+                best_opposing = opposing
         if any("structure break" in x for x in evidence): evidence_counts["bos"] += 1
         if any("FVG" in x for x in evidence): evidence_counts["fvg"] += 1
         if any("liquidity sweep" in x for x in evidence): evidence_counts["liquidity_sweep"] += 1
@@ -44,6 +86,10 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         "directional_setups": directional,
         "max_score": max(scores, default=0),
         "max_score_evidence": best_evidence,
+        "max_score_direction": best_direction,
+        "max_score_aligned_evidence": best_aligned,
+        "max_score_opposing_evidence": best_opposing,
+        "aligned_evidence_occurrences": aligned_counts,
         "evidence_occurrences": evidence_counts,
         "setups_at_score_60_plus": sum(1 for s in scores if s >= 60),
         "setups_at_score_70_plus": sum(1 for s in scores if s >= 70),
