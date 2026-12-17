@@ -1,7 +1,7 @@
 import unittest
 
 from market.lbank import Candle
-from market.smc import analyze, cluster_levels, find_fvgs, find_swings
+from market.smc import (Swing, analyze, cluster_levels, detect_fake_breakouts, find_fvgs, find_swings)
 
 
 def candles(rows):
@@ -52,6 +52,40 @@ class SMCTests(unittest.TestCase):
         result = analyze(data)
         self.assertIsNone(result.signal)
         self.assertLess(result.score, 80)
+
+
+    def test_detects_bearish_fake_breakout_above_swing_high(self):
+        data = candles([
+            (10, 11, 9, 10), (10, 12, 9.5, 11),
+            (11, 15, 10, 12), (12, 13, 10.5, 12),
+            (12, 15.5, 11, 14),
+        ])
+        found = detect_fake_breakouts(data, [Swing(2, 15, "high")])
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].direction, "bearish")
+
+    def test_detects_bullish_fake_breakout_below_swing_low(self):
+        data = candles([
+            (10, 11, 9, 10), (10, 12, 9.5, 11),
+            (11, 13, 8, 10), (10, 12, 9.5, 10),
+            (10, 11, 7.5, 9.5),
+        ])
+        found = detect_fake_breakouts(data, [Swing(2, 8, "low")])
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].direction, "bullish")
+
+    def test_does_not_mark_close_beyond_level_as_fake_breakout(self):
+        data = candles([
+            (10, 11, 9, 10), (10, 12, 9.5, 11),
+            (11, 15, 10, 12), (12, 13, 10.5, 12),
+            (12, 15.5, 11, 15.2),
+        ])
+        self.assertEqual(detect_fake_breakouts(data, [Swing(2, 15, "high")]), [])
+
+    def test_rejects_negative_fake_breakout_tolerance(self):
+        data = candles([(10, 11, 9, 10)] * 5)
+        with self.assertRaises(ValueError):
+            detect_fake_breakouts(data, [], min_penetration_pct=-0.1)
 
 
 if __name__ == "__main__":
