@@ -6,6 +6,51 @@ class EngineTests(unittest.TestCase):
     def sample(self):
         return [{"open":100+i*.1,"high":101+i*.1,"low":99+i*.1,"close":100.2+i*.1} for i in range(35)]
 
+
+    def _setup_with_sweep(self, side="BUY", sweep_age=1):
+        rows = []
+        for i in range(30):
+            center = 100.0 + (0.15 if i % 2 else 0.0)
+            rows.append({"open": center, "high": center + 1.0,
+                         "low": center - 1.0, "close": center + 0.2})
+        sweep_index = 34 - sweep_age
+        for _ in range(30, sweep_index):
+            rows.append({"open": 100.0, "high": 100.4, "low": 99.6, "close": 100.1})
+        if side == "BUY":
+            rows.append({"open": 99.9, "high": 100.5, "low": 98.0, "close": 100.1})
+            while len(rows) < 34:
+                rows.append({"open": 100.0, "high": 100.5, "low": 99.8, "close": 100.1})
+            rows.append({"open": 102.0, "high": 104.0, "low": 101.5, "close": 103.8})
+        else:
+            rows.append({"open": 100.1, "high": 102.5, "low": 99.5, "close": 99.9})
+            while len(rows) < 34:
+                rows.append({"open": 100.0, "high": 100.2, "low": 99.5, "close": 99.9})
+            rows.append({"open": 98.0, "high": 98.5, "low": 96.0, "close": 96.2})
+        return rows
+
+    def test_recent_prior_sell_side_sweep_confirms_bullish_setup(self):
+        result = analyze(self._setup_with_sweep("BUY", sweep_age=2))
+        self.assertEqual(result.signal, "PAPER_BUY")
+        self.assertGreaterEqual(result.score, 80)
+        self.assertTrue(any("Sell-side liquidity sweep / reclaim (2 bars ago)" in x for x in result.reasons))
+
+    def test_recent_prior_buy_side_sweep_confirms_bearish_setup(self):
+        result = analyze(self._setup_with_sweep("SELL", sweep_age=2))
+        self.assertEqual(result.signal, "PAPER_SELL")
+        self.assertGreaterEqual(result.score, 80)
+        self.assertTrue(any("Buy-side liquidity sweep / rejection (2 bars ago)" in x for x in result.reasons))
+
+    def test_sweep_older_than_recency_window_does_not_qualify(self):
+        result = analyze(self._setup_with_sweep("BUY", sweep_age=6))
+        self.assertNotEqual(result.signal, "PAPER_BUY")
+        self.assertLess(result.score, 80)
+
+    def test_opposite_direction_sweep_does_not_score_bullish_setup(self):
+        rows = self._setup_with_sweep("BUY", sweep_age=2)
+        rows[32] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
+        result = analyze(rows)
+        self.assertLess(result.score, 80)
+
     def test_insufficient_candles_rejected(self):
         with self.assertRaises(ValueError):
             analyze(self.sample()[:10])
