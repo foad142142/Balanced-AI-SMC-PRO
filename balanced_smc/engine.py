@@ -147,7 +147,7 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         reasons.append("Bullish displacement candle")
     if last["close"] < last["open"] and body >= 0.5 * atr:
         reasons.append("Bearish displacement candle")
-    if last["high"] - last["low"] >= 0.25 * atr:
+    if last["high"] - last["low"] >= RANGE_EXPANSION_ATR_MULTIPLE * atr:
         reasons.append("Range expansion candle")
     if material_conflict:
         reasons.append(
