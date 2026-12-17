@@ -1,0 +1,32 @@
+name: Public market backtest
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/run_public_backtest.py"
+      - "balanced_smc/backtest.py"
+      - "balanced_smc/public_data.py"
+
+permissions:
+  contents: read
+
+jobs:
+  public-backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download public candles and run research backtests
+        run: python scripts/run_public_backtest.py --limit 1000 --fee-rate 0.0005
+      - name: Save reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-eth-public-backtest-reports
+          path: reports/public_backtests/*.json
+          if-no-files-found: error
+          retention-days: 14
