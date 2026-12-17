@@ -194,24 +194,38 @@ def main() -> None:
     args = parser.parse_args()
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
+    scenarios = {
+        "both": None,
+        "buy_only": {"BUY"},
+        "sell_only": {"SELL"},
+    }
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines(symbol, interval, args.limit)
-            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
-            report["market"] = symbol
-            report["data_source"] = "Binance Spot public market-data endpoint"
-            report["candle_count"] = len(candles)
-            report["first_open_time_ms"] = candles[0]["open_time"]
-            report["last_open_time_ms"] = candles[-1]["open_time"]
-            report["signal_diagnostics"] = diagnose_signals(candles, frame)
-            filename = f"{symbol}_{frame}.json"
-            (out / filename).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-            d = report["signal_diagnostics"]
-            print(f"{symbol} {frame}: {len(candles)} candles, "
-                  f"{report['summary']['trade_count']} trades, "
-                  f"net R={report['summary']['net_r']:.3f}, "
-                  f"PF={report['summary']['profit_factor']}, "
-                  f"max score={d['max_score']}, score>=80={d['setups_at_score_80_plus']}")
+            signal_diagnostics = diagnose_signals(candles, frame)
+            for scenario, directions in scenarios.items():
+                report = run_backtest(
+                    candles, timeframe=frame, fee_rate=args.fee_rate,
+                    allowed_directions=directions,
+                )
+                report["market"] = symbol
+                report["data_source"] = "Binance Spot public market-data endpoint"
+                report["candle_count"] = len(candles)
+                report["first_open_time_ms"] = candles[0]["open_time"]
+                report["last_open_time_ms"] = candles[-1]["open_time"]
+                report["research_scenario"] = scenario
+                report["allowed_directions"] = sorted(directions) if directions else ["BUY", "SELL"]
+                report["signal_diagnostics"] = signal_diagnostics
+                filename = f"{symbol}_{frame}_{scenario}.json"
+                (out / filename).write_text(
+                    json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+                )
+                summary = report["summary"]
+                print(f"{symbol} {frame} {scenario}: "
+                      f"{summary['trade_count']} trades, "
+                      f"net R={summary['net_r']:.3f}, "
+                      f"PF={summary['profit_factor']}, "
+                      f"win rate={summary['win_rate_pct']:.1f}%")
 
 
 if __name__ == "__main__":
