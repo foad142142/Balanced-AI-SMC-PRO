@@ -9,6 +9,8 @@ on:
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
       - "balanced_smc/engine.py"
+      - "tests/test_public_data.py"
+      - ".github/workflows/public-backtest-pr.yml"
 
 permissions:
   contents: read
