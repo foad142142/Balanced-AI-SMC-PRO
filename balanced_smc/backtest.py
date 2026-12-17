@@ -24,6 +24,9 @@ class Trade:
     take_profit: float
     outcome_r: float
     exit_reason: str
+    signal_score: int = 0
+    signal_reasons: list[str] | None = None
+    holding_bars: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -110,7 +113,10 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         fee_r = float(fee_rate) * (abs(entry) + abs(exit_price)) / risk
         net_r = gross_r - fee_r
         trades.append(Trade(side, i, entry_i, exit_i, entry, exit_price,
-                            stop, target, net_r, reason))
+                            stop, target, net_r, reason,
+                            int(getattr(result, "score", 0)),
+                            list(getattr(result, "reasons", []) or []),
+                            exit_i - entry_i + 1))
         i = exit_i + 1
 
     wins = sum(t.outcome_r > 0 for t in trades)
@@ -124,8 +130,24 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         equity += trade.outcome_r
         peak = max(peak, equity)
         max_drawdown_r = max(max_drawdown_r, peak-equity)
+    def group_stats(items: list[Trade]) -> dict[str, Any]:
+        gains = sum(t.outcome_r for t in items if t.outcome_r > 0)
+        losses_r = -sum(t.outcome_r for t in items if t.outcome_r < 0)
+        return {
+            "trade_count": len(items),
+            "wins": sum(t.outcome_r > 0 for t in items),
+            "losses": sum(t.outcome_r < 0 for t in items),
+            "net_r": sum(t.outcome_r for t in items),
+            "profit_factor": gains / losses_r if losses_r else (None if not gains else None),
+            "average_holding_bars": (sum(t.holding_bars for t in items) / len(items)) if items else 0.0,
+        }
+
+    by_side = {side: group_stats([t for t in trades if t.side == side]) for side in ("BUY", "SELL")}
+    by_exit_reason = {reason: group_stats([t for t in trades if t.exit_reason == reason])
+                      for reason in sorted({t.exit_reason for t in trades})}
     return {
         "timeframe": timeframe,
+        "diagnostics": {"by_side": by_side, "by_exit_reason": by_exit_reason},
         "trades": [t.to_dict() for t in trades],
         "summary": {
             "trade_count": len(trades),

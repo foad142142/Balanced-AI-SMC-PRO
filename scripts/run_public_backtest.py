@@ -36,6 +36,11 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     best_evidence_score = -1
     qualified_signals_at_80_plus = 0
     qualified_vetoes_at_80_plus = 0
+    qualified_signal_components = {
+        side: {"count": 0, "component_counts": {k: 0 for k in evidence_counts},
+               "evidence_combinations": {}}
+        for side in ("BUY", "SELL")
+    }
     aligned_counts = {"BUY": {k: 0 for k in evidence_counts},
                       "SELL": {k: 0 for k in evidence_counts}}
     directional_cooccurrence = {
@@ -56,11 +61,36 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         if result.score >= 80:
             if result.signal in ("PAPER_BUY", "PAPER_SELL"):
                 qualified_signals_at_80_plus += 1
+                side = result.direction
+                markers = {
+                    "bos": "Bullish structure break" if side == "BUY" else "Bearish structure break",
+                    "fvg": "Bullish three-candle FVG" if side == "BUY" else "Bearish three-candle FVG",
+                    "liquidity_sweep": "Sell-side liquidity sweep" if side == "BUY" else "Buy-side liquidity sweep",
+                    "displacement": "Bullish displacement candle" if side == "BUY" else "Bearish displacement candle",
+                    "range_expansion": "Range expansion candle",
+                }
+                present = []
+                for key, marker in markers.items():
+                    aligned_item = any(item.startswith(marker) for item in evidence)
+                    if key == "range_expansion":
+                        aligned_item = aligned_item and (
+                            (side == "BUY" and window[-1]["close"] > window[-1]["open"])
+                            or (side == "SELL" and window[-1]["close"] < window[-1]["open"])
+                        )
+                    if aligned_item:
+                        present.append(key)
+                        qualified_signal_components[side]["component_counts"][key] += 1
+                bucket = qualified_signal_components[side]
+                bucket["count"] += 1
+                combination = "+".join(present) if present else "none"
+                bucket["evidence_combinations"][combination] = (
+                    bucket["evidence_combinations"].get(combination, 0) + 1
+                )
             elif has_conflict_veto:
                 qualified_vetoes_at_80_plus += 1
         # Count raw directional co-occurrence independently of the winning side.
-        # A score of 80 requires BOS + FVG + displacement + range expansion
-        # (75 points) plus a same-direction liquidity sweep (25 points).
+        # A qualifying 80+ score can use different evidence combinations:
+        # BOS+FVG+sweep+displacement or BOS+FVG+sweep+range expansion each score 85.
         bull_base = (
             "Bullish structure break" in evidence
             and "Bullish three-candle FVG" in evidence
@@ -132,6 +162,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         "directional_setups": directional,
         "directional_candidates": directional,
         "qualified_signals_at_80_plus": qualified_signals_at_80_plus,
+        "qualified_signal_components": qualified_signal_components,
         "qualified_vetoes_at_80_plus": qualified_vetoes_at_80_plus,
         "conflict_vetoes": conflict_vetoes,
         "max_score": max(scores, default=0),
