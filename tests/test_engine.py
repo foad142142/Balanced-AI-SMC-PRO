@@ -38,10 +38,7 @@ class EngineTests(unittest.TestCase):
 
     def test_material_opposing_evidence_vetoes_signal(self):
         rows = self._setup_with_sweep("BUY", sweep_age=2)
-        # Inject a bearish liquidity sweep as independent contrary evidence.
         rows[33] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
-        # The public analyzer must not promote a score-qualified direction when
-        # the opposite side independently reaches the two-factor veto threshold.
         with mock.patch("balanced_smc.engine._recent_liquidity_sweep",
                          side_effect=[None, (1, 34)]), \
              mock.patch("balanced_smc.engine.OPPOSING_EVIDENCE_VETO_SCORE", 25):
@@ -109,6 +106,30 @@ class EngineTests(unittest.TestCase):
         rows[-1]["high"] = 1
         with self.assertRaises(ValueError):
             analyze(rows)
+
+    def test_open_time_must_be_present_on_all_candles(self):
+        rows = self.sample()
+        for i, row in enumerate(rows):
+            row["open_time"] = i * 300000
+        del rows[-1]["open_time"]
+        with self.assertRaisesRegex(ValueError, "open_time must be present"):
+            validate_candles(rows)
+
+    def test_open_time_must_be_strictly_increasing(self):
+        rows = self.sample()
+        for i, row in enumerate(rows):
+            row["open_time"] = i * 300000
+        rows[-1]["open_time"] = rows[-2]["open_time"]
+        with self.assertRaisesRegex(ValueError, "strictly ordered"):
+            validate_candles(rows)
+
+    def test_open_time_must_be_finite(self):
+        rows = self.sample()
+        for i, row in enumerate(rows):
+            row["open_time"] = i * 300000
+        rows[-1]["open_time"] = float("nan")
+        with self.assertRaisesRegex(ValueError, "Invalid open_time"):
+            validate_candles(rows)
 
 
 if __name__ == "__main__":
