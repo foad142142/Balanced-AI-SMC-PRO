@@ -122,6 +122,14 @@ class LBankMarketData:
             raise MarketDataError("Invalid candle fields in LBank response") from exc
         return sorted(candles, key=lambda candle: candle.timestamp_ms)
 
+    async def get_ticker_async(self, symbol: str = "BTCUSDT", category: str = "spot") -> Ticker:
+        import asyncio
+        return await asyncio.to_thread(self.get_ticker, symbol, category)
+
+    async def get_klines_async(self, symbol: str = "BTCUSDT", interval: str = "15m", category: str = "spot", limit: int = 300) -> list[Candle]:
+        import asyncio
+        return await asyncio.to_thread(self.get_klines, symbol, interval, category, limit)
+
     def get_ticker(self, symbol: str = "BTCUSDT", category: str = "spot") -> Ticker:
         if category not in SUPPORTED_CATEGORIES:
             raise ValueError("category must be 'spot' or 'linear'")
