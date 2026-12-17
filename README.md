@@ -8,7 +8,7 @@ Telegram-based, read-only crypto market analysis prototype. The current branch i
 - Access restricted to numeric Telegram user IDs in `ALLOWED_TELEGRAM_USER_IDS`; an empty allowlist denies everyone.
 - Public LBank spot and linear-futures ticker and candle data.
 - Telegram commands: `/start`, `/price`, `/candles`, and `/analyze`.
-- Initial SMC rules: confirmed swing highs/lows, BOS/CHoCH break classification, three-candle Fair Value Gaps, and swing-derived support/resistance levels.
+- Initial SMC rules: confirmed swing highs/lows, BOS/CHoCH break classification, three-candle Fair Value Gaps, swing-derived support/resistance, and wick-sweep fake-breakout warnings.
 - Single-timeframe analysis score from 0–100; the Telegram `/analyze` command now checks H4, H1, M15 and M5 together. A directional signal is withheld unless all four timeframes agree and weighted confluence reaches 80.
 - Unit tests for authorization, LBank response handling, and SMC primitives.
 
@@ -38,6 +38,7 @@ The multi-timeframe analysis command accepts a symbol and `spot` or `linear`. De
 - Public LBank market data does not require API keys. The client has request timeouts and response validation.
 - This integration is read-only: no order placement, cancellation, wallet, leverage, or private exchange API access exists.
 - The SMC engine is deterministic rule-based analysis, not a trained AI model. Its scoring is an initial heuristic and is not evidence of profitability.
+- Fake-breakout detection requires a wick to penetrate a confirmed swing by at least 0.05%, then close back inside while the previous close remained on the original side. It is a rejection warning, not proof of reversal; an opposing warning reduces the single-timeframe score by 20 points. These initial thresholds need backtesting.
 - The score threshold of 80/100 is a filtering rule, not a guarantee of accuracy or returns.
 - Tests mock HTTP responses. Passing CI does not prove live LBank connectivity, Telegram bot operation, or trading performance.
 - Forex data, MT5, news filters, paper-trading ledger, backtesting, and adaptive optimization are not implemented yet. The current multi-timeframe confluence is a first deterministic implementation and has not been validated for profitability.
