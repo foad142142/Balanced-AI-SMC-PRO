@@ -1,4 +1,5 @@
 """Download public BTC/ETH candles and produce research-only backtest reports.
+# Re-run public historical validation whenever the signal engine changes.
 
 Invoked by the public-backtest GitHub Actions workflow.
 """
