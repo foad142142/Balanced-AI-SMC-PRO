@@ -47,7 +47,7 @@ class EngineTests(unittest.TestCase):
 
     def test_opposite_direction_sweep_does_not_score_bullish_setup(self):
         rows = self._setup_with_sweep("BUY", sweep_age=2)
-        rows[32] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
+        rows[33] = {"open": 100.1, "high": 103.0, "low": 99.5, "close": 99.8}
         result = analyze(rows)
         self.assertLess(result.score, 80)
 
