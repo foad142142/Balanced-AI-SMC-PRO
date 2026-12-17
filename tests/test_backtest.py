@@ -78,6 +78,7 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(trade["holding_bars"], 2)
         self.assertEqual(result["diagnostics"]["by_side"]["BUY"]["trade_count"], 1)
         self.assertEqual(result["diagnostics"]["by_exit_reason"]["end_of_data"]["trade_count"], 1)
+        json.dumps(result, allow_nan=False)
 
 if __name__ == "__main__":
     unittest.main()
