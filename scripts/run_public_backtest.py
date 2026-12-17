@@ -23,6 +23,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     """Measure score availability without changing the production threshold."""
     scores: list[int] = []
     directional = 0
+    conflict_vetoes = 0
     evidence_counts = {
         "bos": 0, "fvg": 0, "liquidity_sweep": 0,
         "displacement": 0, "range_expansion": 0,
@@ -46,6 +47,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         if result.direction in ("BUY", "SELL"):
             directional += 1
         evidence = result.reasons
+        conflict_vetoes += int(any("Conflicting opposite-side evidence" in x for x in evidence))
         # Count raw directional co-occurrence independently of the winning side.
         # A score of 80 requires BOS + FVG + displacement + range expansion
         # (75 points) plus a same-direction liquidity sweep (25 points).
@@ -116,6 +118,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     return {
         "evaluated_closed_candles": len(scores),
         "directional_setups": directional,
+        "conflict_vetoes": conflict_vetoes,
         "max_score": max(scores, default=0),
         "max_score_evidence": best_evidence,
         "max_score_direction": best_direction,
