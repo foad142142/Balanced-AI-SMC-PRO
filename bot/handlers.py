@@ -1,11 +1,12 @@
 """Telegram command handlers with per-user authorization."""
+import asyncio
 import logging
 
 from telegram import Update
 from telegram.ext import ContextTypes
 
 from market.lbank import MarketDataError
-from market.smc import analyze
+from market.multi_timeframe import analyze_multi_timeframe
 from security.auth import is_authorized_telegram_user
 from security.config import Settings
 
@@ -96,45 +97,63 @@ async def candles_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Fetch 300 public candles and return a rule-based SMC confluence summary."""
+    """Fetch H4/H1/M15/M5 candles and require full directional confluence."""
     if not await _authorized(update, context):
         return
     if not update.effective_message:
         return
-    if len(context.args) > 3:
+    if len(context.args) > 2:
         await update.effective_message.reply_text(
-            "فرمت: /analyze BTCUSDT 15m spot"
+            "فرمت: /analyze BTCUSDT spot یا /analyze ETHUSDT linear"
         )
         return
 
     symbol = context.args[0] if context.args else "BTCUSDT"
-    interval = context.args[1] if len(context.args) > 1 else "15m"
-    category = context.args[2].lower() if len(context.args) > 2 else "spot"
-    try:
-        candles = await context.application.bot_data["market_client"].get_klines_async(
-            symbol, interval, category, 300
+    category = context.args[1].lower() if len(context.args) == 2 else "spot"
+    if category not in ("spot", "linear"):
+        await update.effective_message.reply_text(
+            "بازار باید spot یا linear باشد."
         )
-        if len(candles) < 5:
+        return
+
+    client = context.application.bot_data["market_client"]
+    timeframes = ("4h", "1h", "15m", "5m")
+    try:
+        batches = await asyncio.gather(*(
+            client.get_klines_async(symbol, timeframe, category, 300)
+            for timeframe in timeframes
+        ))
+        candles_by_timeframe = dict(zip(timeframes, batches))
+        insufficient = [
+            tf for tf, candles in candles_by_timeframe.items() if len(candles) < 5
+        ]
+        if insufficient:
             await update.effective_message.reply_text(
-                f"داده کافی نیست؛ فقط {len(candles)} کندل دریافت شد."
+                "داده کافی برای تایم‌فریم‌های زیر دریافت نشد: "
+                + ", ".join(insufficient)
             )
             return
-        result = analyze(candles, signal_threshold=80)
-        signal_text = result.signal if result.signal else "بدون سیگنال"
+
+        result = analyze_multi_timeframe(
+            candles_by_timeframe, signal_threshold=80
+        )
         lines = [
-            f"تحلیل SMC: {symbol.upper()} | {category} | {interval}",
-            f"جهت بازار: {result.bias}",
-            f"امتیاز همگرایی: {result.score}/100",
-            f"نتیجه: {signal_text}",
-            f"تعداد کندل بررسی‌شده: {len(candles)}",
+            f"تحلیل چندتایم‌فریمی SMC: {symbol.upper()} | {category}",
+            "تایم‌فریم‌ها: H4 / H1 / M15 / M5",
+            f"جهت کلی: {result.bias}",
+            f"امتیاز وزنی: {result.score}/100",
+            f"نتیجه: {result.signal or 'بدون سیگنال'}",
         ]
-        if result.support:
-            lines.append("حمایت‌ها: " + ", ".join(f"{x:g}" for x in result.support[-3:]))
-        if result.resistance:
-            lines.append("مقاومت‌ها: " + ", ".join(f"{x:g}" for x in result.resistance[-3:]))
-        if result.notes:
-            lines.append("دلایل: " + "; ".join(result.notes))
-        lines.append("تحلیل قانون‌محور و آزمایشی است؛ توصیه مالی یا اجرای معامله نیست.")
-        await update.effective_message.reply_text("\n".join(lines))
+        for tf in timeframes:
+            item = result.timeframe_results[tf]
+            lines.append(f"{tf}: {item.bias} | {item.score}/100")
+        lines.append("دلایل: " + "; ".join(result.notes))
+        lines.append(
+            "سیگنال فقط با هم‌جهتی هر چهار تایم‌فریم و امتیاز حداقل ۸۰ صادر می‌شود."
+        )
+        lines.append(
+            "تحلیل قانون‌محور و آزمایشی است؛ توصیه مالی یا اجرای معامله نیست."
+        )
+        await update.effective_message.reply_text("\\n".join(lines))
     except (MarketDataError, ValueError) as exc:
-        await update.effective_message.reply_text(f"خطا در تحلیل: {exc}")
+        await update.effective_message.reply_text(f"خطا در تحلیل چندتایم‌فریمی: {exc}")
