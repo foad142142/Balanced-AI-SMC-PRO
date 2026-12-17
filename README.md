@@ -1,61 +1,43 @@
 # Balanced AI-SMC PRO
 
-Multi-timeframe AI-SMC crypto analysis bot. This repository currently contains the secure starter foundation; market analysis and trading features are not implemented yet.
+Telegram-based, read-only crypto market analysis prototype. The current branch includes secure bot access, public LBank market data, and an initial deterministic SMC analysis engine.
 
-## Current foundation
+## Current features
 
-- Telegram bot token is read from `TELEGRAM_BOT_TOKEN`.
-- Access is restricted to numeric Telegram user IDs in `ALLOWED_TELEGRAM_USER_IDS`.
-- An empty allowlist denies everyone (fail-closed).
-- Secrets are excluded from Git; only `.env.example` is committed.
-- Basic authorization tests are in `tests/test_auth.py`.
+- Telegram bot token loaded from `TELEGRAM_BOT_TOKEN`.
+- Access restricted to numeric Telegram user IDs in `ALLOWED_TELEGRAM_USER_IDS`; an empty allowlist denies everyone.
+- Public LBank spot and linear-futures ticker and candle data.
+- Telegram commands: `/start`, `/price`, `/candles`, and `/analyze`.
+- Initial SMC rules: confirmed swing highs/lows, BOS/CHoCH break classification, three-candle Fair Value Gaps, and swing-derived support/resistance levels.
+- Analysis score from 0–100; a directional signal is withheld unless score reaches 80.
+- Unit tests for authorization, LBank response handling, and SMC primitives.
+
+## Telegram commands
+
+- `/price BTCUSDT spot` — latest spot price and 24-hour change.
+- `/price BTCUSDT linear` — latest linear-futures price and 24-hour change.
+- `/candles BTCUSDT 15m spot` — latest five spot candles.
+- `/candles BTCUSDT 5m linear` — latest five linear-futures candles.
+- `/analyze BTCUSDT 15m spot` — fetches up to 300 public candles and returns the rule-based SMC summary.
+- `/analyze ETHUSDT 1h linear` — example linear-futures analysis.
+
+The analysis command accepts a symbol, a supported LBank interval, and `spot` or `linear`. Defaults are BTCUSDT, 15m, and spot. The SMC engine requires at least five chronologically ordered candles; meaningful pivot confirmation requires more history.
 
 ## Run locally
 
 1. Use Python 3.10 or newer.
 2. Install dependencies: `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env` and set real values locally. Never commit `.env`.
-4. Export the variables from `.env` in your shell, then run: `python -m bot.main`.
-5. Run tests: `python -m unittest discover -s tests`.
+4. Set `TELEGRAM_BOT_TOKEN` and `ALLOWED_TELEGRAM_USER_IDS` in the process environment.
+5. Run: `python -m bot.main`.
+6. Run tests: `PYTHONPATH=. python -m unittest discover -s tests -v`.
 
-Required variables:
-- `TELEGRAM_BOT_TOKEN`: token created with Telegram's BotFather. Treat it as a password.
-- `ALLOWED_TELEGRAM_USER_IDS`: comma-separated Telegram numeric user IDs allowed to use the bot.
-
-## Authentication flow
-
-1. The process loads the bot token and allowlist from environment variables.
-2. The Telegram library uses the bot token to authenticate the bot to Telegram.
-3. For `/start`, the handler reads the sender's Telegram numeric ID.
-4. The authorization helper checks that ID against the allowlist.
-5. Unknown users, missing IDs, and an empty allowlist are denied.
-
-The bot token authenticates the bot; it is not a user access token. This starter issues no JWTs or custom session tokens because no separate web/API client exists yet.
-
-## Security notes
+## Security and limitations
 
 - Never put real bot tokens, exchange API keys, passwords, or recovery codes in source files, issues, or chat.
-- If a token is exposed, revoke/rotate it with the issuing service.
-- Real trading and exchange credentials are not implemented.
-- The initial prototype uses Telegram polling. Production webhook deployment needs HTTPS and a separately configured webhook secret.
-
-## Public market data
-
-A read-only LBank client is available in `market/lbank.py`. It supports spot and linear-futures K-line requests for documented intervals including 5m, 15m, 1h, and 4h. Public market data does not require exchange API keys. The client has request timeouts, input validation, response validation, and no order-placement methods.
-
-Run local unit tests with `python -m unittest discover -s tests`. These tests mock HTTP responses; they do not verify live exchange connectivity.
-
-## Scope boundary
-
-## Telegram market commands
-
-After configuring the bot token and your Telegram numeric user ID:
-
-- `/price BTCUSDT spot` — latest spot price and 24-hour change.
-- `/price BTCUSDT linear` — latest linear-futures price and 24-hour change.
-- `/candles BTCUSDT 15m spot` — latest five spot candles.
-- `/candles BTCUSDT 5m linear` — latest five linear-futures candles.
-
-The commands use LBank's public V3 market endpoints at `https://openapi.lbank.com`. Public market data does not require API keys. The integration is read-only; it cannot place or cancel orders.
-
-This is a starter scaffold, not a completed trading bot. It does not connect to an exchange, place orders, calculate SMC signals, or manage a wallet.
+- Public LBank market data does not require API keys. The client has request timeouts and response validation.
+- This integration is read-only: no order placement, cancellation, wallet, leverage, or private exchange API access exists.
+- The SMC engine is deterministic rule-based analysis, not a trained AI model. Its scoring is an initial heuristic and is not evidence of profitability.
+- The score threshold of 80/100 is a filtering rule, not a guarantee of accuracy or returns.
+- Tests mock HTTP responses. Passing CI does not prove live LBank connectivity, Telegram bot operation, or trading performance.
+- Forex data, MT5, multi-timeframe confluence, news filters, paper-trading ledger, backtesting, and adaptive optimization are not implemented yet.
