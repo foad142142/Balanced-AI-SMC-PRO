@@ -34,7 +34,8 @@ class Trade:
 
 def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  minimum_score: int = 80, warmup: int = 35,
-                 target_r: float = 2.0, fee_rate: float = 0.0) -> dict[str, Any]:
+                 target_r: float = 2.0, fee_rate: float = 0.0,
+                 allowed_directions: set[str] | None = None) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
@@ -49,6 +50,12 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         raise ValueError("target_r must be finite and positive")
     if not math.isfinite(float(fee_rate)) or fee_rate < 0 or fee_rate >= 0.1:
         raise ValueError("fee_rate must be finite and in [0, 0.1)")
+    if allowed_directions is not None and (
+        not isinstance(allowed_directions, set)
+        or not allowed_directions
+        or not allowed_directions <= {"BUY", "SELL"}
+    ):
+        raise ValueError("allowed_directions must be None or a non-empty set containing only BUY and/or SELL")
     rows = validate_candles(candles)
     if len(rows) <= warmup:
         raise ValueError("Need more than warmup candles")
@@ -62,6 +69,9 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             continue
 
         side = result.direction
+        if allowed_directions is not None and side not in allowed_directions:
+            i += 1
+            continue
         entry_i = i + 1
         entry = rows[entry_i]["open"]
         # Keep the structural stop produced by the signal. Re-centering it
