@@ -35,7 +35,8 @@ class Trade:
 def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  minimum_score: int = 80, warmup: int = 35,
                  target_r: float = 2.0, fee_rate: float = 0.0,
-                 allowed_directions: set[str] | None = None) -> dict[str, Any]:
+                 allowed_directions: set[str] | None = None,
+                 precomputed_results: list[Any | None] | None = None) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
@@ -60,10 +61,16 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     if len(rows) <= warmup:
         raise ValueError("Need more than warmup candles")
 
+    if precomputed_results is not None and len(precomputed_results) != len(rows):
+        raise ValueError("precomputed_results must match the candle count")
+
     trades: list[Trade] = []
     i = warmup
     while i < len(rows) - 1:
-        result = analyze(rows[:i+1], timeframe, minimum_score)
+        result = (precomputed_results[i] if precomputed_results is not None
+                  else analyze(rows[:i+1], timeframe, minimum_score))
+        if result is None:
+            raise ValueError(f"Missing precomputed analysis at candle index {i}")
         if result.signal not in ("PAPER_BUY", "PAPER_SELL"):
             i += 1
             continue
