@@ -1,5 +1,7 @@
 import json
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 from balanced_smc.backtest import run_backtest
 
 
@@ -40,6 +42,27 @@ class BacktestTests(unittest.TestCase):
         self.assertNotIn(float("inf"), [result["summary"]["profit_factor"]])
         json.dumps(result, allow_nan=False)
 
+
+
+    def test_next_open_gap_does_not_move_structural_stop(self):
+        rows = self.candles(37)
+        rows[36] = {"open":103.0,"high":104.0,"low":102.0,"close":103.0}
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=98.0)
+        with patch("balanced_smc.backtest.analyze", return_value=signal):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0)
+        self.assertEqual(result["summary"]["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["stop_loss"], 98.0)
+        self.assertEqual(result["trades"][0]["take_profit"], 113.0)
+
+    def test_entry_gap_through_structural_stop_skips_trade(self):
+        rows = self.candles(37)
+        rows[36] = {"open":97.0,"high":98.0,"low":96.0,"close":97.5}
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=98.0)
+        with patch("balanced_smc.backtest.analyze", return_value=signal):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0)
+        self.assertEqual(result["summary"]["trade_count"], 0)
 
 if __name__ == "__main__":
     unittest.main()
