@@ -9,7 +9,8 @@ from balanced_smc.engine import analyze, analyze_multi_timeframe, validate_candl
         # The public analyzer must not promote a score-qualified direction when
         # the opposite side independently reaches the two-factor veto threshold.
         with mock.patch("balanced_smc.engine._recent_liquidity_sweep",
-                                 side_effect=[None, (1, 34)]):
+                         side_effect=[None, (1, 34)]), \
+             mock.patch("balanced_smc.engine.OPPOSING_EVIDENCE_VETO_SCORE", 25):
             result = analyze(rows)
         self.assertEqual(result.signal, "NO_TRADE")
         self.assertTrue(any("Conflicting opposite-side evidence" in x for x in result.reasons))
