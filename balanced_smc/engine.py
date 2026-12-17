@@ -7,6 +7,7 @@ import math
 
 
 SWEEP_RECENCY_BARS = 5
+RANGE_EXPANSION_ATR_MULTIPLE = 1.0  # require a meaningful full-range expansion
 OPPOSING_EVIDENCE_VETO_SCORE = 45  # two independent structural signals (BOS + FVG)
 
 
@@ -125,7 +126,7 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         bull += 15
     if last["close"] < last["open"] and body >= 0.5 * atr:
         bear += 15
-    if last["high"] - last["low"] >= 0.25 * atr:
+    if last["high"] - last["low"] >= RANGE_EXPANSION_ATR_MULTIPLE * atr:
         bull += 15 if last["close"] > last["open"] else 0
         bear += 15 if last["close"] < last["open"] else 0
     bull, bear = min(100, bull), min(100, bear)
@@ -146,7 +147,7 @@ def analyze(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         reasons.append("Bullish displacement candle")
     if last["close"] < last["open"] and body >= 0.5 * atr:
         reasons.append("Bearish displacement candle")
-    if last["high"] - last["low"] >= 0.25 * atr:
+    if last["high"] - last["low"] >= RANGE_EXPANSION_ATR_MULTIPLE * atr:
         reasons.append("Range expansion candle")
     if material_conflict:
         reasons.append(
