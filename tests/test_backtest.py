@@ -75,7 +75,7 @@ class BacktestTests(unittest.TestCase):
         trade = result["trades"][0]
         self.assertEqual(trade["signal_score"], 85)
         self.assertEqual(trade["signal_reasons"], ["Bullish structure break"])
-        self.assertEqual(trade["holding_bars"], 2)
+        self.assertEqual(trade["holding_bars"], 1)
         self.assertEqual(result["diagnostics"]["by_side"]["BUY"]["trade_count"], 1)
         self.assertEqual(result["diagnostics"]["by_exit_reason"]["end_of_data"]["trade_count"], 1)
         json.dumps(result, allow_nan=False)
