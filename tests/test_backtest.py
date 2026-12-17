@@ -64,5 +64,20 @@ class BacktestTests(unittest.TestCase):
             result = run_backtest(rows, warmup=35, fee_rate=0.0)
         self.assertEqual(result["summary"]["trade_count"], 0)
 
+
+    def test_trade_output_includes_signal_and_exit_diagnostics(self):
+        rows = self.candles(37)
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=98.0,
+                                 score=85, reasons=["Bullish structure break"])
+        with patch("balanced_smc.backtest.analyze", return_value=signal):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0)
+        trade = result["trades"][0]
+        self.assertEqual(trade["signal_score"], 85)
+        self.assertEqual(trade["signal_reasons"], ["Bullish structure break"])
+        self.assertEqual(trade["holding_bars"], 2)
+        self.assertEqual(result["diagnostics"]["by_side"]["BUY"]["trade_count"], 1)
+        self.assertEqual(result["diagnostics"]["by_exit_reason"]["end_of_data"]["trade_count"], 1)
+
 if __name__ == "__main__":
     unittest.main()
