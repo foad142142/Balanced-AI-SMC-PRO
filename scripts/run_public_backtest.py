@@ -19,7 +19,16 @@ from balanced_smc.public_data import fetch_klines
 FRAMES = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h"}
 
 
-def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> dict:
+def precompute_analyses(candles: list[dict], timeframe: str, warmup: int = 35):
+    """Analyze each closed-candle prefix once and reuse it across scenarios."""
+    results = [None] * len(candles)
+    for end in range(warmup, len(candles)):
+        results[end] = analyze(candles[:end + 1], timeframe=timeframe, minimum_score=80)
+    return results
+
+
+def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35,
+                     analysis_results=None) -> dict:
     """Measure score availability without changing the production threshold."""
     scores: list[int] = []
     directional = 0
@@ -51,7 +60,8 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     }
     for end in range(warmup, len(candles)):
         window = candles[:end + 1]
-        result = analyze(window, timeframe=timeframe, minimum_score=0)
+        result = (analysis_results[end] if analysis_results is not None
+                  else analyze(window, timeframe=timeframe, minimum_score=80))
         scores.append(result.score)
         if result.direction in ("BUY", "SELL"):
             directional += 1
@@ -202,11 +212,13 @@ def main() -> None:
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines(symbol, interval, args.limit)
-            signal_diagnostics = diagnose_signals(candles, frame)
+            full_analyses = precompute_analyses(candles, frame)
+            signal_diagnostics = diagnose_signals(candles, frame, analysis_results=full_analyses)
             for scenario, directions in scenarios.items():
                 report = run_backtest(
                     candles, timeframe=frame, fee_rate=args.fee_rate,
                     allowed_directions=directions,
+                    precomputed_results=full_analyses,
                 )
                 report["market"] = symbol
                 report["data_source"] = "Binance Spot public market-data endpoint"
@@ -236,11 +248,15 @@ def main() -> None:
                 "holdout_30": candles[split_index - 35:],
             }
             for period_name, period_candles in periods.items():
-                period_diagnostics = diagnose_signals(period_candles, frame)
+                period_analyses = precompute_analyses(period_candles, frame)
+                period_diagnostics = diagnose_signals(
+                    period_candles, frame, analysis_results=period_analyses
+                )
                 for scenario, directions in scenarios.items():
                     report = run_backtest(
                         period_candles, timeframe=frame, fee_rate=args.fee_rate,
                         allowed_directions=directions,
+                        precomputed_results=period_analyses,
                     )
                     report["market"] = symbol
                     report["data_source"] = "Binance Spot public market-data endpoint"
