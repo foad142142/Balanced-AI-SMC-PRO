@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Mapping, Iterable
+from bisect import bisect_left
 import math
 
 from .multi_timeframe import analyze_hierarchical, DURATIONS_MS
@@ -41,9 +42,25 @@ def run_hierarchical_backtest(
     if len(m5) <= warmup:
         raise ValueError("Need more than warmup M5 candles")
 
+    # Start only once every higher timeframe has enough CLOSED candles.
+    # Otherwise analyze_hierarchical receives a short early-history slice and
+    # raises before it can make a valid decision. This is a data warm-up, not
+    # a relaxation of the strategy's signal threshold.
+    m5_decisions = [int(row["open_time"]) + DURATIONS_MS["M5"] for row in m5]
+    first_valid_index = warmup
+    for tf in ("M15", "H1", "H4"):
+        closed_times = [int(row["open_time"]) + DURATIONS_MS[tf]
+                        for row in frames[tf]]
+        if len(closed_times) < 30:
+            raise ValueError(f"{tf} requires at least 30 candles")
+        first_valid_index = max(
+            first_valid_index,
+            bisect_left(m5_decisions, closed_times[29]),
+        )
+
     trades: list[dict[str, Any]] = []
     evaluated = 0
-    i = warmup
+    i = first_valid_index
     while i < len(m5) - 1:
         decision_ms = int(m5[i]["open_time"]) + DURATIONS_MS["M5"]
         history = {
