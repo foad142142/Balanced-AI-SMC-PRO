@@ -9,7 +9,7 @@ on:
         default: "research/directional-ablation"
         type: string
   push:
-    branches: [research/directional-ablation]
+    branches: [research/directional-ablation, research/common-calendar-window]
     paths:
       - "scripts/run_public_backtest.py"
       - "balanced_smc/backtest.py"

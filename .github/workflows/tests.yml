@@ -2,7 +2,7 @@ name: Python tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, research/common-calendar-window]
   pull_request:
     branches: [main]
 
