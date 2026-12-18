@@ -74,5 +74,17 @@ class HierarchicalMtfTests(unittest.TestCase):
             analyze_hierarchical(data)
 
 
+    def test_real_engine_executes_without_mock(self):
+        # Exercise the actual engine.analyze implementation and Analysis dataclass.
+        result = analyze_hierarchical(self.data)
+        self.assertIn(result["signal"], ("NO_TRADE", "PAPER_BUY", "PAPER_SELL"))
+        self.assertEqual(set(result["timeframes"]), {"H4", "H1", "M15", "M5"})
+        self.assertIn("entry", result)
+        self.assertIn("stop_loss", result)
+        self.assertIn("take_profit_1", result)
+        self.assertIn("take_profit_2", result)
+        self.assertTrue(result["research_only"])
+
+
 if __name__ == "__main__":
     unittest.main()
