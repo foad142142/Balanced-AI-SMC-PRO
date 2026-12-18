@@ -37,8 +37,7 @@ class HierarchicalBacktestTests(unittest.TestCase):
 
     def test_rejects_gapped_m5_history(self):
         data={k:list(v) for k,v in self.data.items()}
-        data["M5"][10]=dict(data["M5"][10])
-        data["M5"][10]["open_time"]+=DURATIONS_MS["M5"]
+        data["M5"].pop(10)
         with self.assertRaisesRegex(ValueError,"aligned and contiguous"):
             run_hierarchical_backtest(data)
 
