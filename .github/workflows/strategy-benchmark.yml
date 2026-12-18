@@ -8,6 +8,7 @@ on:
         default: "10000"
   push:
     branches:
+      - research/mtf-diagnostics
       - research/strategy-benchmark-lab
     paths:
       - "balanced_smc/strategy_benchmark.py"
@@ -26,12 +27,12 @@ jobs:
         run: python -m pip install --upgrade pip
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Run BTC and ETH strategy comparison
+      - name: Run BTC, ETH and SOL strategy comparison
         run: python scripts/run_strategy_benchmark.py --limit "${{ inputs.candles || '10000' }}" --fee-rate 0.0005 --slippage-bps 2
       - name: Upload benchmark reports
         uses: actions/upload-artifact@v4
         with:
-          name: strategy-benchmark-btc-eth-m15
+          name: strategy-benchmark-btc-eth-sol-m15
           path: reports/strategy_benchmark/*.json
           if-no-files-found: error
           retention-days: 14
