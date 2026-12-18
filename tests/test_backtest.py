@@ -19,6 +19,12 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result["summary"]["win_rate_pct"], 0.0)
         json.dumps(result, allow_nan=False)
 
+    def test_spread_and_slippage_validation(self):
+        for kwargs in ({"spread_bps": -0.1}, {"spread_bps": float("nan")},
+                       {"slippage_bps": -1}, {"slippage_bps": 10000}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                run_backtest(self.candles(), **kwargs)
+
     def test_fee_validation(self):
         with self.assertRaises(ValueError):
             run_backtest(self.candles(), fee_rate=0.1)
@@ -43,6 +49,19 @@ class BacktestTests(unittest.TestCase):
         json.dumps(result, allow_nan=False)
 
 
+
+    def test_spread_and_slippage_reduce_net_r_by_expected_cost(self):
+        rows = self.candles(37)
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY", stop_loss=98.0)
+        with patch("balanced_smc.backtest.analyze", return_value=signal):
+            baseline = run_backtest(rows, warmup=35, fee_rate=0.0)
+            costly = run_backtest(rows, warmup=35, fee_rate=0.0,
+                                  spread_bps=4.0, slippage_bps=2.0)
+        trade = costly["trades"][0]
+        expected = ((4.0 / 2.0 + 2.0) / 10000.0) * (100.0 + 100.2) / 2.0
+        self.assertAlmostEqual(baseline["trades"][0]["outcome_r"] - trade["outcome_r"], expected)
+        self.assertEqual(costly["summary"]["spread_bps_full"], 4.0)
+        self.assertEqual(costly["summary"]["slippage_bps_per_side"], 2.0)
 
     def test_next_open_gap_does_not_move_structural_stop(self):
         rows = self.candles(37)
