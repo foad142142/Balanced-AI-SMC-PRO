@@ -35,13 +35,15 @@ class Trade:
 def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  minimum_score: int = 80, warmup: int = 35,
                  target_r: float = 2.0, fee_rate: float = 0.0,
+                 spread_bps: float = 0.0, slippage_bps: float = 0.0,
                  allowed_directions: set[str] | None = None,
                  precomputed_results: list[Any | None] | None = None) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
-    Spread, funding, slippage beyond stop gaps, partial fills and market impact
-    are not modeled.
+    spread_bps is the full quoted spread in basis points; half is charged
+    against each side. slippage_bps is adverse slippage per side.
+    Funding, partial fills and market impact are not modeled.
     """
     if not isinstance(minimum_score, int) or not 0 <= minimum_score <= 100:
         raise ValueError("minimum_score must be an integer between 0 and 100")
@@ -51,6 +53,9 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         raise ValueError("target_r must be finite and positive")
     if not math.isfinite(float(fee_rate)) or fee_rate < 0 or fee_rate >= 0.1:
         raise ValueError("fee_rate must be finite and in [0, 0.1)")
+    for name, value in (("spread_bps", spread_bps), ("slippage_bps", slippage_bps)):
+        if not math.isfinite(float(value)) or value < 0 or value >= 10000:
+            raise ValueError(f"{name} must be finite and in [0, 10000)")
     if allowed_directions is not None and (
         not isinstance(allowed_directions, set)
         or not allowed_directions
@@ -127,8 +132,10 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                 break
 
         gross_r = ((exit_price-entry)/risk) if side == "BUY" else ((entry-exit_price)/risk)
-        fee_r = float(fee_rate) * (abs(entry) + abs(exit_price)) / risk
-        net_r = gross_r - fee_r
+        fee_rate_total_per_side = (float(fee_rate) +
+                                  (float(spread_bps) / 2.0 + float(slippage_bps)) / 10000.0)
+        execution_cost_r = fee_rate_total_per_side * (abs(entry) + abs(exit_price)) / risk
+        net_r = gross_r - execution_cost_r
         trades.append(Trade(side, i, entry_i, exit_i, entry, exit_price,
                             stop, target, net_r, reason,
                             int(getattr(result, "score", 0)),
@@ -177,10 +184,13 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                 "no_trades_or_no_profit" if not negative else "finite"),
             "max_drawdown_r": max_drawdown_r,
             "fee_rate_per_side": float(fee_rate),
+            "spread_bps_full": float(spread_bps),
+            "slippage_bps_per_side": float(slippage_bps),
+            "execution_cost_model": "fee per side + half-spread per side + adverse slippage per side",
             "assumptions": [
                 "Signal uses closed candles only; entry is next candle open.",
                 "A stop gap fills at the candle open; intrabar stop/target ties resolve stop-first.",
-                "Spread, funding, partial fills and market impact are excluded."
+                "Funding, partial fills and market impact are excluded; spread and slippage are modeled as fixed per-side basis-point estimates."
             ]
         }
     }
