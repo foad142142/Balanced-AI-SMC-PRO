@@ -80,9 +80,12 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     rows = validate_candles(candles)
     if len(rows) <= warmup:
         raise ValueError("Need more than warmup candles")
+    evaluation_start = warmup if start_index is None else start_index
+    if not isinstance(evaluation_start, int) or evaluation_start < warmup or evaluation_start >= len(rows) - 1:
+        raise ValueError("start_index must be an integer from warmup through the penultimate candle")
 
     trades: list[Trade] = []
-    i = warmup
+    i = evaluation_start
     while i < len(rows) - 1:
         result = analyze(rows[:i+1], timeframe, minimum_score)
         if result.signal not in ("PAPER_BUY", "PAPER_SELL"):
@@ -187,6 +190,7 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             "fee_rate_per_side": float(fee_rate),
             "exit_mode": exit_mode,
             "reversal_min_adverse_r": float(reversal_min_adverse_r),
+            "evaluation_start_index": evaluation_start,
             "reversal_exit_count": sum(t.exit_reason == "reversal_exit" for t in trades),
             "assumptions": [
                 "Signal uses closed candles only; entry is next candle open.",
