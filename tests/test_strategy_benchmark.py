@@ -16,7 +16,8 @@ def candles(n=100):
 
 class StrategyBenchmarkTests(unittest.TestCase):
     def test_all_five_candidates_are_registered(self):
-        self.assertEqual(len(STRATEGIES),5)
+        self.assertEqual(len(STRATEGIES),6)
+        self.assertIn("institutional_orderflow_proxy",STRATEGIES)
 
     def test_costs_cannot_improve_net_result(self):
         data=candles(160)
