@@ -51,7 +51,7 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  target_r: float = 2.0, fee_rate: float = 0.0,
                  exit_mode: str = "fixed", reversal_lookback: int = 3,
                  reversal_confirmations: int = 2,
-                 reversal_min_adverse_r: float = 0.5) -> dict[str, Any]:
+                 reversal_min_adverse_r: float = 0.5,\n                 start_index: int | None = None) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
