@@ -94,14 +94,35 @@ def analyze_hierarchical(data: Mapping[str, Iterable[Mapping[str, Any]]],
     if score < minimum_score:
         reasons.append(f"Weighted evidence below threshold ({score}/{minimum_score})")
 
-    accepted = aligned and score >= minimum_score and analyses["M5"].signal in (
-        "PAPER_BUY", "PAPER_SELL")
+    m5_trigger_passed = analyses["M5"].signal in ("PAPER_BUY", "PAPER_SELL")
+    htf_bias_passed = bias in ("BUY", "SELL") and directions["H1"] == bias
+    entry_alignment_passed = directions["M15"] == bias and directions["M5"] == bias
+    score_passed = score >= minimum_score
+    accepted = htf_bias_passed and entry_alignment_passed and score_passed and m5_trigger_passed
     trigger = analyses["M5"]
+    diagnostics = {
+        "htf_bias_passed": htf_bias_passed,
+        "entry_alignment_passed": entry_alignment_passed,
+        "m5_trigger_passed": m5_trigger_passed,
+        "weighted_score_passed": score_passed,
+        "all_conditions_passed": accepted,
+        "directions": directions,
+        "scores": {tf: analyses[tf].score for tf in required},
+        "rejection_reasons": [
+            name for name, passed in (
+                ("htf_bias_conflict", htf_bias_passed),
+                ("m15_m5_alignment", entry_alignment_passed),
+                ("m5_independent_trigger", m5_trigger_passed),
+                ("weighted_score_below_threshold", score_passed),
+            ) if not passed
+        ],
+    }
     return {
         "signal": ("PAPER_BUY" if bias == "BUY" else "PAPER_SELL") if accepted else "NO_TRADE",
         "direction": bias if accepted else "NONE",
         "score": score,
         "decision_time_ms": decision_time,
+        "diagnostics": diagnostics,
         "timeframes": {tf: analyses[tf].to_dict() for tf in required},
         "entry": trigger.entry if accepted else None,
         "stop_loss": trigger.stop_loss if accepted else None,
