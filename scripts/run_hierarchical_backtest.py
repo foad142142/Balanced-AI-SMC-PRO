@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=3000, help="M5 candles; higher timeframes use up to 1000")
     parser.add_argument("--fee-rate", type=float, default=0.0005)
+    parser.add_argument("--slippage-bps-per-side", type=float, default=2.0)
     parser.add_argument("--output", default="reports/hierarchical_backtests")
     args = parser.parse_args()
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
@@ -22,7 +23,9 @@ def main():
         data = {tf: (fetch_klines_history(symbol, interval, args.limit) if tf == "M5"
                      else fetch_klines(symbol, interval, 1000))
                 for tf, interval in FRAMES.items()}
-        report = run_hierarchical_backtest(data, fee_rate=args.fee_rate)
+        report = run_hierarchical_backtest(
+            data, fee_rate=args.fee_rate,
+            slippage_bps_per_side=args.slippage_bps_per_side)
         report.update({"market":symbol, "data_source":"Binance Spot public klines",
                        "candle_counts":{tf:len(rows) for tf,rows in data.items()},
                        "first_m5_open_time_ms":data["M5"][0]["open_time"],
