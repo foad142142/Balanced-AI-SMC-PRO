@@ -9,6 +9,7 @@ from typing import Any
 
 BASE_URL = "https://data-api.binance.vision/api/v3/klines"
 SUPPORTED_INTERVALS = {"5m", "15m", "1h", "4h"}
+MAX_HISTORY_CANDLES = 30000
 
 
 def fetch_klines(symbol: str, interval: str, limit: int = 1000,
@@ -37,7 +38,6 @@ def fetch_klines(symbol: str, interval: str, limit: int = 1000,
         if not isinstance(item, list) or len(item) < 7:
             raise ValueError("Malformed kline row returned by data provider")
         open_time, open_, high, low, close, _volume, close_time = item[:7]
-        # Never feed an unfinished candle to the strategy.
         if int(close_time) >= current_ms:
             continue
         candles.append({
@@ -53,17 +53,15 @@ def fetch_klines(symbol: str, interval: str, limit: int = 1000,
     return candles
 
 
-
 def fetch_klines_history(symbol: str, interval: str, total_limit: int = 3000,
                          timeout: int = 20) -> list[dict[str, float]]:
-    """Fetch a contiguous recent history using backward-paginated public klines."""
-    if not isinstance(total_limit, int) or not 35 <= total_limit <= 10000:
-        raise ValueError("total_limit must be an integer from 35 to 10000")
+    """Fetch contiguous recent history by backward pagination (up to 30,000 bars)."""
+    if not isinstance(total_limit, int) or not 35 <= total_limit <= MAX_HISTORY_CANDLES:
+        raise ValueError(f"total_limit must be an integer from 35 to {MAX_HISTORY_CANDLES}")
     collected: dict[int, dict[str, float]] = {}
     end_time = None
     while len(collected) < total_limit:
-        page_limit = 1000
-        page = fetch_klines(symbol, interval, page_limit, timeout=timeout,
+        page = fetch_klines(symbol, interval, 1000, timeout=timeout,
                             end_time_ms=end_time)
         if not page:
             break
@@ -74,8 +72,6 @@ def fetch_klines_history(symbol: str, interval: str, total_limit: int = 3000,
         if end_time is not None and earliest >= end_time:
             raise ValueError(f"{interval} pagination did not move backwards")
         end_time = earliest - 1
-        # Some public-data responses contain 999 rows despite a 1000-row
-        # request. A short page is not proof that the history has ended.
         if len(collected) == previous_count:
             break
     result = [collected[t] for t in sorted(collected)]
