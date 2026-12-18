@@ -1,0 +1,37 @@
+name: Strategy Benchmark Lab
+on:
+  workflow_dispatch:
+    inputs:
+      candles:
+        description: M15 candles per symbol
+        required: false
+        default: "3000"
+  push:
+    branches:
+      - research/strategy-benchmark-lab
+    paths:
+      - "balanced_smc/strategy_benchmark.py"
+      - "scripts/run_strategy_benchmark.py"
+      - "tests/test_strategy_benchmark.py"
+      - ".github/workflows/strategy-benchmark.yml"
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run BTC and ETH strategy comparison
+        run: python scripts/run_strategy_benchmark.py --limit "${{ inputs.candles || '3000' }}" --fee-rate 0.0005 --slippage-bps 2
+      - name: Upload benchmark reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: strategy-benchmark-btc-eth-m15
+          path: reports/strategy_benchmark/*.json
+          if-no-files-found: error
+          retention-days: 14
