@@ -201,6 +201,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--days", type=int, default=30, help="shared UTC calendar window in days (7-180)")
     parser.add_argument("--fee-rate", type=float, default=0.0005, help="fee per side; default 5 bps")
+    parser.add_argument("--symbol", choices=("BTCUSDT", "ETHUSDT"), help="run one market only")
+    parser.add_argument("--timeframe", choices=tuple(FRAMES), help="run one timeframe only")
     parser.add_argument("--output", default="reports/public_backtests", help="output directory")
     args = parser.parse_args()
     if not 7 <= args.days <= 180:
@@ -217,8 +219,10 @@ def main() -> None:
         "buy_only": {"BUY"},
         "sell_only": {"SELL"},
     }
-    for symbol in ("BTCUSDT", "ETHUSDT"):
-        for frame, interval in FRAMES.items():
+    symbols = (args.symbol,) if args.symbol else ("BTCUSDT", "ETHUSDT")
+    frames = {args.timeframe: FRAMES[args.timeframe]} if args.timeframe else FRAMES
+    for symbol in symbols:
+        for frame, interval in frames.items():
             candles = fetch_klines_window(symbol, interval, start_ms, end_ms)
             full_analyses = precompute_analyses(candles, frame)
             signal_diagnostics = diagnose_signals(candles, frame, analysis_results=full_analyses)
