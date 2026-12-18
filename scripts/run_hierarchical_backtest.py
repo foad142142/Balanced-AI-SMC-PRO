@@ -1,27 +1,37 @@
-"""Download public candles and run the hierarchical BTC/ETH MTF research backtest."""
+"""Download 90-day-capable public candles and run hierarchical BTC/ETH MTF research."""
 from __future__ import annotations
-import argparse, json
+import argparse, json, math
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from balanced_smc.public_data import fetch_klines, fetch_klines_history
+from balanced_smc.public_data import fetch_klines_history
 from balanced_smc.mtf_backtest import run_hierarchical_backtest
 
 FRAMES = {"M5":"5m", "M15":"15m", "H1":"1h", "H4":"4h"}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=3000, help="M5 candles; higher timeframes use up to 1000")
+    parser.add_argument("--limit", type=int, default=25920,
+                        help="M5 candles (25920 is approximately 90 days)")
     parser.add_argument("--fee-rate", type=float, default=0.0005)
     parser.add_argument("--slippage-bps-per-side", type=float, default=2.0)
     parser.add_argument("--output", default="reports/hierarchical_backtests")
     args = parser.parse_args()
+    if not 35 <= args.limit <= 30000:
+        parser.error("--limit must be between 35 and 30000 M5 candles")
     out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
+    # Fetch equivalent history on every timeframe so HTF context spans the
+    # same period instead of silently truncating H1/M15 to the latest 1000 bars.
+    frame_counts = {
+        "M5": args.limit,
+        "M15": math.ceil(args.limit / 3),
+        "H1": math.ceil(args.limit / 12),
+        "H4": math.ceil(args.limit / 48),
+    }
     for symbol in ("BTCUSDT", "ETHUSDT"):
-        data = {tf: (fetch_klines_history(symbol, interval, args.limit) if tf == "M5"
-                     else fetch_klines(symbol, interval, 1000))
+        data = {tf: fetch_klines_history(symbol, interval, frame_counts[tf])
                 for tf, interval in FRAMES.items()}
         report = run_hierarchical_backtest(
             data, fee_rate=args.fee_rate,
