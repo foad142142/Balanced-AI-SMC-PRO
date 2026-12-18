@@ -77,7 +77,7 @@ class HierarchicalMtfTests(unittest.TestCase):
     def test_missing_interval_is_rejected(self):
         data = dict(self.data)
         data["M15"] = [dict(row) for row in self.data["M15"]]
-        data["M15"][10]["open_time"] += DURATIONS_MS["M15"]
+        data["M15"].pop(10)
         with self.assertRaisesRegex(ValueError, "contiguous"):
             analyze_hierarchical(data)
 
