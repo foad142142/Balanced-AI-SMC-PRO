@@ -31,6 +31,8 @@ class HierarchicalMtfTests(unittest.TestCase):
         self.assertEqual(result["signal"], "PAPER_BUY")
         self.assertEqual(result["score"], 90)
         self.assertTrue(result["research_only"])
+        self.assertEqual(result["diagnostics"]["all_conditions_passed"], True)
+        self.assertEqual(result["diagnostics"]["rejection_reasons"], [])
 
     @patch("balanced_smc.multi_timeframe.analyze")
     def test_higher_timeframe_is_selected_only_after_its_close(self, mocked):
