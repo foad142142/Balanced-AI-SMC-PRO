@@ -138,5 +138,21 @@ class BacktestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_backtest(self.candles(), exit_mode="magic")
 
+    def test_start_index_limits_evaluation_to_chronological_holdout(self):
+        rows = self.candles(80)
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=95.0)
+        with patch("balanced_smc.backtest.analyze", return_value=signal) as mocked:
+            result = run_backtest(rows, warmup=35, start_index=60, fee_rate=0.0)
+        self.assertEqual(result["summary"]["evaluation_start_index"], 60)
+        self.assertEqual(result["trades"][0]["signal_time_index"], 60)
+        self.assertEqual(mocked.call_count, 1)
+
+    def test_invalid_start_index_rejected(self):
+        with self.assertRaises(ValueError):
+            run_backtest(self.candles(60), warmup=35, start_index=34)
+        with self.assertRaises(ValueError):
+            run_backtest(self.candles(60), warmup=35, start_index=59)
+
 if __name__ == "__main__":
     unittest.main()
