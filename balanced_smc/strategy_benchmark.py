@@ -116,12 +116,47 @@ def smc_baseline(rows: list[dict[str, float]], i: int) -> Signal | None:
     return {"side":result.direction, "stop":float(result.stop_loss), "reason":"current_smc_score80"}
 
 
+def institutional_orderflow_proxy(rows: list[dict[str, float]], i: int) -> Signal | None:
+    """OHLC-only proxy for institutional liquidity sweep + displacement.
+
+    This is NOT real bank order flow: public OHLC candles do not expose order
+    book, aggressor flow, hidden liquidity, or participant identity.
+    """
+    if i < 55:
+        return None
+    prior = rows[i-20:i]
+    swing_high = max(x["high"] for x in prior)
+    swing_low = min(x["low"] for x in prior)
+    cur = rows[i]
+    atr = _atr(rows, i, 20)
+    if atr <= 0:
+        return None
+    body = abs(cur["close"] - cur["open"])
+    full_range = max(cur["high"] - cur["low"], 1e-12)
+    # Trend filter uses only candles available at signal close.
+    closes = [x["close"] for x in rows[i-49:i+1]]
+    ema50 = _ema(closes, 50)
+    bullish_displacement = (cur["close"] > cur["open"] and body >= 0.8*atr
+                            and (cur["high"]-cur["close"]) <= 0.25*full_range)
+    bearish_displacement = (cur["close"] < cur["open"] and body >= 0.8*atr
+                            and (cur["close"]-cur["low"]) <= 0.25*full_range)
+    # Sweep/reclaim of prior range, then strong close in direction of reclaim.
+    if cur["low"] < swing_low and cur["close"] > swing_low and cur["close"] > ema50 and bullish_displacement:
+        return {"side":"BUY", "stop":cur["low"]-0.15*atr,
+                "reason":"institutional_proxy_sellside_sweep_displacement"}
+    if cur["high"] > swing_high and cur["close"] < swing_high and cur["close"] < ema50 and bearish_displacement:
+        return {"side":"SELL", "stop":cur["high"]+0.15*atr,
+                "reason":"institutional_proxy_buyside_sweep_displacement"}
+    return None
+
+
 STRATEGIES: dict[str, Strategy] = {
     "trend_pullback": trend_pullback,
     "range_mean_reversion": range_mean_reversion,
     "breakout_retest": breakout_retest,
     "liquidity_sweep_reversal": liquidity_sweep_reversal,
     "smc_score80_baseline": smc_baseline,
+    "institutional_orderflow_proxy": institutional_orderflow_proxy,
 }
 
 
