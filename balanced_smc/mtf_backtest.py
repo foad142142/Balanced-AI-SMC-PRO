@@ -133,7 +133,7 @@ def run_hierarchical_backtest(
             "trade_count": len(trades), "wins": wins, "losses": losses,
             "win_rate_pct": 100.0*wins/len(trades) if trades else 0.0,
             "net_r": sum(t["net_r"] for t in trades),
-            "profit_factor": gains/loss_sum if loss_sum else (None if not gains else None),
+            "profit_factor": gains/loss_sum if loss_sum else ("Infinity" if gains > 0 else None),
             "max_drawdown_r": max_dd, "fee_rate_per_side": fee_rate,
             "assumptions": [
                 "Only closed candles are evaluated; signals enter at next M5 open.",
