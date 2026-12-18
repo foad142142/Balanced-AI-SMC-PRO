@@ -40,6 +40,22 @@ class PublicDataTests(unittest.TestCase):
         self.assertEqual(mocked.call_count, 2)
         self.assertEqual(mocked.call_args_list[1].kwargs["end_time_ms"], 1000*300000-1)
 
+    def test_continues_pagination_when_provider_returns_999_rows(self):
+        def page(start, count):
+            return [{"open_time": i*300000, "open": 100.0, "high": 101.0,
+                     "low": 99.0, "close": 100.0}
+                    for i in range(start, start+count)]
+        newest = page(1401, 999)
+        middle = page(402, 999)
+        oldest = page(0, 402)
+        with patch("balanced_smc.public_data.fetch_klines",
+                   side_effect=[newest, middle, oldest]) as mocked:
+            result = fetch_klines_history("BTCUSDT", "5m", total_limit=2400)
+        self.assertEqual(len(result), 2400)
+        self.assertEqual(result[0]["open_time"], 0)
+        self.assertEqual(result[-1]["open_time"], 2399*300000)
+        self.assertEqual(mocked.call_count, 3)
+
     def test_rejects_provider_error_payload(self):
         class Response:
             def __enter__(self): return self
