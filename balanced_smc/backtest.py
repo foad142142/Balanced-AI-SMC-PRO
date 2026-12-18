@@ -50,12 +50,14 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  minimum_score: int = 80, warmup: int = 35,
                  target_r: float = 2.0, fee_rate: float = 0.0,
                  exit_mode: str = "fixed", reversal_lookback: int = 3,
-                 reversal_confirmations: int = 2) -> dict[str, Any]:
+                 reversal_confirmations: int = 2,
+                 reversal_min_adverse_r: float = 0.5) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
     exit_mode="fixed" preserves the baseline. "reversal_aware" adds a
-    close-confirmed opposing-structure exit after hard stop/target checks.
+    close-confirmed opposing-structure exit. "reversal_guarded" additionally
+    requires a configurable minimum adverse move measured in initial-risk units.
     Spread, funding, partial fills and market impact are not modeled.
     """
     if not isinstance(minimum_score, int) or not 0 <= minimum_score <= 100:
@@ -66,8 +68,10 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         raise ValueError("target_r must be finite and positive")
     if not math.isfinite(float(fee_rate)) or fee_rate < 0 or fee_rate >= 0.1:
         raise ValueError("fee_rate must be finite and in [0, 0.1)")
-    if exit_mode not in {"fixed", "reversal_aware"}:
-        raise ValueError("exit_mode must be 'fixed' or 'reversal_aware'")
+    if exit_mode not in {"fixed", "reversal_aware", "reversal_guarded"}:
+        raise ValueError("invalid exit_mode")
+    if not math.isfinite(float(reversal_min_adverse_r)) or reversal_min_adverse_r <= 0:
+        raise ValueError("reversal_min_adverse_r must be finite and positive")
     if not isinstance(reversal_lookback, int) or reversal_lookback < 2:
         raise ValueError("reversal_lookback must be an integer >= 2")
     if not isinstance(reversal_confirmations, int) or reversal_confirmations < 1:
@@ -131,10 +135,20 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             if target_hit:
                 exit_i, exit_price, reason = j, target, "take_profit"
                 break
-            if (exit_mode == "reversal_aware"
-                    and _reversal_confirmed(rows, j, side,
-                                            reversal_lookback,
-                                            reversal_confirmations)):
+            reversal_ok = (
+                exit_mode in {"reversal_aware", "reversal_guarded"}
+                and _reversal_confirmed(rows, j, side,
+                                        reversal_lookback,
+                                        reversal_confirmations)
+            )
+            adverse_r = ((entry - candle["close"]) / risk if side == "BUY"
+                         else (candle["close"] - entry) / risk)
+            guarded_ok = (
+                exit_mode == "reversal_aware"
+                or (exit_mode == "reversal_guarded"
+                    and adverse_r >= reversal_min_adverse_r)
+            )
+            if reversal_ok and guarded_ok:
                 exit_i, exit_price, reason = j, candle["close"], "reversal_exit"
                 break
 
@@ -171,6 +185,7 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             "max_drawdown_r": max_drawdown_r,
             "fee_rate_per_side": float(fee_rate),
             "exit_mode": exit_mode,
+            "reversal_min_adverse_r": float(reversal_min_adverse_r),
             "reversal_exit_count": sum(t.exit_reason == "reversal_exit" for t in trades),
             "assumptions": [
                 "Signal uses closed candles only; entry is next candle open.",
