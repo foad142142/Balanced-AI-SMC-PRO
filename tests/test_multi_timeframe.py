@@ -74,6 +74,36 @@ class HierarchicalMtfTests(unittest.TestCase):
             analyze_hierarchical(data)
 
 
+    def test_missing_interval_is_rejected(self):
+        data = dict(self.data)
+        data["M15"] = [dict(row) for row in self.data["M15"]]
+        data["M15"][10]["open_time"] += DURATIONS_MS["M15"]
+        with self.assertRaisesRegex(ValueError, "contiguous"):
+            analyze_hierarchical(data)
+
+    def test_timestamp_must_align_to_timeframe_boundary(self):
+        data = dict(self.data)
+        data["H1"] = [dict(row) for row in self.data["H1"]]
+        data["H1"][0]["open_time"] += 1
+        with self.assertRaisesRegex(ValueError, "UTC candle boundary"):
+            analyze_hierarchical(data)
+
+    @patch("balanced_smc.multi_timeframe.analyze")
+    def test_future_higher_timeframe_bars_are_ignored(self, mocked):
+        mocked.side_effect = self.fake_analysis
+        data = dict(self.data)
+        # Append a valid future H4 candle beyond the latest closed M5 decision time.
+        last = data["H4"][-1]["open_time"]
+        data["H4"] = list(data["H4"]) + [{
+            "open_time": last + DURATIONS_MS["H4"], "open": 100.0,
+            "high": 102.0, "low": 98.0, "close": 101.0
+        }]
+        result = analyze_hierarchical(data)
+        h4_rows = mocked.call_args_list[0].args[0]
+        self.assertTrue(all(r["open_time"] + DURATIONS_MS["H4"] <= result["decision_time_ms"]
+                            for r in h4_rows))
+        self.assertEqual(len(h4_rows), len(self.data["H4"]))
+
     def test_real_engine_executes_without_mock(self):
         # Exercise the actual engine.analyze implementation and Analysis dataclass.
         result = analyze_hierarchical(self.data)
