@@ -11,7 +11,7 @@ permissions:
 jobs:
   tests-and-diagnostics:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,12 +25,12 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Run MTF filter diagnostics on public candles
-        run: python scripts/run_hierarchical_backtest.py --limit 3000 --fee-rate 0.0005 --slippage-bps-per-side 2
+      - name: Run 90-day MTF diagnostics on public candles
+        run: python scripts/run_hierarchical_backtest.py --limit 25920 --fee-rate 0.0005 --slippage-bps-per-side 2
       - name: Upload diagnostic reports
         uses: actions/upload-artifact@v4
         with:
-          name: mtf-filter-diagnostics
+          name: mtf-filter-diagnostics-90d
           path: reports/hierarchical_backtests/*.json
           if-no-files-found: error
           retention-days: 14
