@@ -67,13 +67,16 @@ def fetch_klines_history(symbol: str, interval: str, total_limit: int = 3000,
                             end_time_ms=end_time)
         if not page:
             break
+        previous_count = len(collected)
         for candle in page:
             collected[int(candle["open_time"])] = candle
         earliest = min(int(c["open_time"]) for c in page)
         if end_time is not None and earliest >= end_time:
             raise ValueError(f"{interval} pagination did not move backwards")
         end_time = earliest - 1
-        if len(page) < page_limit:
+        # Some public-data responses contain 999 rows despite a 1000-row
+        # request. A short page is not proof that the history has ended.
+        if len(collected) == previous_count:
             break
     result = [collected[t] for t in sorted(collected)]
     if len(result) < 35:
