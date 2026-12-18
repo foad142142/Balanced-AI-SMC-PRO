@@ -27,7 +27,7 @@ class StrategyBenchmarkTests(unittest.TestCase):
 
     def test_comparison_uses_all_candidates(self):
         result=compare_strategies(candles(160),fee_rate=0,slippage_bps_per_side=0)
-        self.assertEqual(len(result["results"]),5)
+        self.assertEqual(len(result["results"]),6)
         self.assertTrue(all(x["research_only"] for x in result["results"]))
 
     def test_unknown_strategy_rejected(self):
