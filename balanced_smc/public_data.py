@@ -27,7 +27,9 @@ def fetch_klines(symbol: str, interval: str, limit: int = 1000,
     current_ms = int(time.time() * 1000) if now_ms is None else int(now_ms)
     raw_rows: list[list[Any]] = []
     end_time: int | None = None
-    remaining = limit
+    # Request one extra raw row because the newest Binance kline may still be open.
+    # After excluding unfinished candles, this preserves the requested closed-candle count.
+    remaining = limit + 1
 
     while remaining > 0:
         page_size = min(MAX_PAGE_SIZE, remaining)
