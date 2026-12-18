@@ -1,7 +1,7 @@
 import json
 import unittest
 from unittest.mock import patch
-from balanced_smc.public_data import fetch_klines
+from balanced_smc.public_data import fetch_klines, fetch_klines_history
 
 
 def fake_row(open_time, close_time, price="100"):
@@ -25,6 +25,20 @@ class PublicDataTests(unittest.TestCase):
         for args in [("BTCUSD", "5m", 100), ("BTCUSDT", "2m", 100), ("BTCUSDT", "5m", 34)]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 fetch_klines(*args)
+
+    def test_paginates_history_backwards_and_returns_chronological_rows(self):
+        older = [{"open_time": i*300000, "open": 100.0, "high": 101.0,
+                  "low": 99.0, "close": 100.0} for i in range(1000)]
+        newer = [{"open_time": (i+1000)*300000, "open": 100.0, "high": 101.0,
+                  "low": 99.0, "close": 100.0} for i in range(1000)]
+        with patch("balanced_smc.public_data.fetch_klines",
+                   side_effect=[newer, older]) as mocked:
+            result = fetch_klines_history("BTCUSDT", "5m", total_limit=1500)
+        self.assertEqual(len(result), 1500)
+        self.assertEqual(result[0]["open_time"], 500*300000)
+        self.assertEqual(result[-1]["open_time"], 1999*300000)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(mocked.call_args_list[1].kwargs["end_time_ms"], 999*300000-1)
 
     def test_rejects_provider_error_payload(self):
         class Response:
