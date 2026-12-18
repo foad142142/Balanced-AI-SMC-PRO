@@ -174,6 +174,7 @@ def main() -> None:
             report["exit_comparison"] = {
                 "baseline_fixed": report["summary"],
                 "experimental_reversal_aware": reversal_report["summary"],
+                "experimental_reversal_aware_trades": reversal_report["trades"],
                 "delta_net_r_reversal_minus_fixed": (
                     reversal_report["summary"]["net_r"] - report["summary"]["net_r"]),
                 "delta_max_drawdown_r_reversal_minus_fixed": (
