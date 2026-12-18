@@ -4,8 +4,10 @@ from types import SimpleNamespace
 from balanced_smc.multi_timeframe import analyze_hierarchical, DURATIONS_MS
 
 
-def candles(tf, count=35, start=0):
+def candles(tf, count=35, start=None):
     step = DURATIONS_MS[tf]
+    if start is None:
+        start = -count * step
     return [{"open_time": start + i * step, "open": 100.0, "high": 102.0,
              "low": 98.0, "close": 101.0} for i in range(count)]
 
@@ -35,7 +37,7 @@ class HierarchicalMtfTests(unittest.TestCase):
         mocked.side_effect = self.fake_analysis
         result = analyze_hierarchical(self.data)
         # Last M5 closes at 35*5m. H4 candles not yet closed are excluded.
-        self.assertEqual(result["decision_time_ms"], 35 * DURATIONS_MS["M5"])
+        self.assertEqual(result["decision_time_ms"], 0)
         h4_rows = mocked.call_args_list[0].args[0]
         self.assertTrue(all(r["open_time"] + DURATIONS_MS["H4"] <= result["decision_time_ms"]
                             for r in h4_rows))
