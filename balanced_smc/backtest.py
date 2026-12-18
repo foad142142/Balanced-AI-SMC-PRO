@@ -24,6 +24,9 @@ class Trade:
     take_profit: float
     outcome_r: float
     exit_reason: str
+    signal_score: int = 0
+    signal_reasons: list[str] | None = None
+    holding_bars: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -31,7 +34,9 @@ class Trade:
 
 def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  minimum_score: int = 80, warmup: int = 35,
-                 target_r: float = 2.0, fee_rate: float = 0.0) -> dict[str, Any]:
+                 target_r: float = 2.0, fee_rate: float = 0.0,
+                 allowed_directions: set[str] | None = None,
+                 precomputed_results: list[Any | None] | None = None) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
@@ -46,19 +51,34 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         raise ValueError("target_r must be finite and positive")
     if not math.isfinite(float(fee_rate)) or fee_rate < 0 or fee_rate >= 0.1:
         raise ValueError("fee_rate must be finite and in [0, 0.1)")
+    if allowed_directions is not None and (
+        not isinstance(allowed_directions, set)
+        or not allowed_directions
+        or not allowed_directions <= {"BUY", "SELL"}
+    ):
+        raise ValueError("allowed_directions must be None or a non-empty set containing only BUY and/or SELL")
     rows = validate_candles(candles)
     if len(rows) <= warmup:
         raise ValueError("Need more than warmup candles")
 
+    if precomputed_results is not None and len(precomputed_results) != len(rows):
+        raise ValueError("precomputed_results must match the candle count")
+
     trades: list[Trade] = []
     i = warmup
     while i < len(rows) - 1:
-        result = analyze(rows[:i+1], timeframe, minimum_score)
+        result = (precomputed_results[i] if precomputed_results is not None
+                  else analyze(rows[:i+1], timeframe, minimum_score))
+        if result is None:
+            raise ValueError(f"Missing precomputed analysis at candle index {i}")
         if result.signal not in ("PAPER_BUY", "PAPER_SELL"):
             i += 1
             continue
 
         side = result.direction
+        if allowed_directions is not None and side not in allowed_directions:
+            i += 1
+            continue
         entry_i = i + 1
         entry = rows[entry_i]["open"]
         # Keep the structural stop produced by the signal. Re-centering it
@@ -110,7 +130,10 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         fee_r = float(fee_rate) * (abs(entry) + abs(exit_price)) / risk
         net_r = gross_r - fee_r
         trades.append(Trade(side, i, entry_i, exit_i, entry, exit_price,
-                            stop, target, net_r, reason))
+                            stop, target, net_r, reason,
+                            int(getattr(result, "score", 0)),
+                            list(getattr(result, "reasons", []) or []),
+                            exit_i - entry_i + 1))
         i = exit_i + 1
 
     wins = sum(t.outcome_r > 0 for t in trades)
@@ -124,8 +147,24 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
         equity += trade.outcome_r
         peak = max(peak, equity)
         max_drawdown_r = max(max_drawdown_r, peak-equity)
+    def group_stats(items: list[Trade]) -> dict[str, Any]:
+        gains = sum(t.outcome_r for t in items if t.outcome_r > 0)
+        losses_r = -sum(t.outcome_r for t in items if t.outcome_r < 0)
+        return {
+            "trade_count": len(items),
+            "wins": sum(t.outcome_r > 0 for t in items),
+            "losses": sum(t.outcome_r < 0 for t in items),
+            "net_r": sum(t.outcome_r for t in items),
+            "profit_factor": gains / losses_r if losses_r else (None if not gains else None),
+            "average_holding_bars": (sum(t.holding_bars for t in items) / len(items)) if items else 0.0,
+        }
+
+    by_side = {side: group_stats([t for t in trades if t.side == side]) for side in ("BUY", "SELL")}
+    by_exit_reason = {reason: group_stats([t for t in trades if t.exit_reason == reason])
+                      for reason in sorted({t.exit_reason for t in trades})}
     return {
         "timeframe": timeframe,
+        "diagnostics": {"by_side": by_side, "by_exit_reason": by_exit_reason},
         "trades": [t.to_dict() for t in trades],
         "summary": {
             "trade_count": len(trades),

@@ -19,7 +19,16 @@ from balanced_smc.public_data import fetch_klines
 FRAMES = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h"}
 
 
-def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> dict:
+def precompute_analyses(candles: list[dict], timeframe: str, warmup: int = 35):
+    """Analyze each closed-candle prefix once and reuse it across scenarios."""
+    results = [None] * len(candles)
+    for end in range(warmup, len(candles)):
+        results[end] = analyze(candles[:end + 1], timeframe=timeframe, minimum_score=80)
+    return results
+
+
+def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35,
+                     analysis_results=None) -> dict:
     """Measure score availability without changing the production threshold."""
     scores: list[int] = []
     directional = 0
@@ -36,6 +45,11 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     best_evidence_score = -1
     qualified_signals_at_80_plus = 0
     qualified_vetoes_at_80_plus = 0
+    qualified_signal_components = {
+        side: {"count": 0, "component_counts": {k: 0 for k in evidence_counts},
+               "evidence_combinations": {}}
+        for side in ("BUY", "SELL")
+    }
     aligned_counts = {"BUY": {k: 0 for k in evidence_counts},
                       "SELL": {k: 0 for k in evidence_counts}}
     directional_cooccurrence = {
@@ -46,7 +60,8 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     }
     for end in range(warmup, len(candles)):
         window = candles[:end + 1]
-        result = analyze(window, timeframe=timeframe, minimum_score=0)
+        result = (analysis_results[end] if analysis_results is not None
+                  else analyze(window, timeframe=timeframe, minimum_score=80))
         scores.append(result.score)
         if result.direction in ("BUY", "SELL"):
             directional += 1
@@ -56,11 +71,36 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         if result.score >= 80:
             if result.signal in ("PAPER_BUY", "PAPER_SELL"):
                 qualified_signals_at_80_plus += 1
+                side = result.direction
+                markers = {
+                    "bos": "Bullish structure break" if side == "BUY" else "Bearish structure break",
+                    "fvg": "Bullish three-candle FVG" if side == "BUY" else "Bearish three-candle FVG",
+                    "liquidity_sweep": "Sell-side liquidity sweep" if side == "BUY" else "Buy-side liquidity sweep",
+                    "displacement": "Bullish displacement candle" if side == "BUY" else "Bearish displacement candle",
+                    "range_expansion": "Range expansion candle",
+                }
+                present = []
+                for key, marker in markers.items():
+                    aligned_item = any(item.startswith(marker) for item in evidence)
+                    if key == "range_expansion":
+                        aligned_item = aligned_item and (
+                            (side == "BUY" and window[-1]["close"] > window[-1]["open"])
+                            or (side == "SELL" and window[-1]["close"] < window[-1]["open"])
+                        )
+                    if aligned_item:
+                        present.append(key)
+                        qualified_signal_components[side]["component_counts"][key] += 1
+                bucket = qualified_signal_components[side]
+                bucket["count"] += 1
+                combination = "+".join(present) if present else "none"
+                bucket["evidence_combinations"][combination] = (
+                    bucket["evidence_combinations"].get(combination, 0) + 1
+                )
             elif has_conflict_veto:
                 qualified_vetoes_at_80_plus += 1
         # Count raw directional co-occurrence independently of the winning side.
-        # A score of 80 requires BOS + FVG + displacement + range expansion
-        # (75 points) plus a same-direction liquidity sweep (25 points).
+        # A qualifying 80+ score can use different evidence combinations:
+        # BOS+FVG+sweep+displacement or BOS+FVG+sweep+range expansion each score 85.
         bull_base = (
             "Bullish structure break" in evidence
             and "Bullish three-candle FVG" in evidence
@@ -132,6 +172,7 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
         "directional_setups": directional,
         "directional_candidates": directional,
         "qualified_signals_at_80_plus": qualified_signals_at_80_plus,
+        "qualified_signal_components": qualified_signal_components,
         "qualified_vetoes_at_80_plus": qualified_vetoes_at_80_plus,
         "conflict_vetoes": conflict_vetoes,
         "max_score": max(scores, default=0),
@@ -157,30 +198,85 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=1000, help="closed candles per market/timeframe (35-1000)")
+    parser.add_argument("--limit", type=int, default=5000, help="closed candles per market/timeframe (35-5000; downloaded in pages)")
     parser.add_argument("--fee-rate", type=float, default=0.0005, help="fee per side; default 5 bps")
     parser.add_argument("--output", default="reports/public_backtests", help="output directory")
     args = parser.parse_args()
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
+    scenarios = {
+        "both": None,
+        "buy_only": {"BUY"},
+        "sell_only": {"SELL"},
+    }
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines(symbol, interval, args.limit)
-            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
-            report["market"] = symbol
-            report["data_source"] = "Binance Spot public market-data endpoint"
-            report["candle_count"] = len(candles)
-            report["first_open_time_ms"] = candles[0]["open_time"]
-            report["last_open_time_ms"] = candles[-1]["open_time"]
-            report["signal_diagnostics"] = diagnose_signals(candles, frame)
-            filename = f"{symbol}_{frame}.json"
-            (out / filename).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-            d = report["signal_diagnostics"]
-            print(f"{symbol} {frame}: {len(candles)} candles, "
-                  f"{report['summary']['trade_count']} trades, "
-                  f"net R={report['summary']['net_r']:.3f}, "
-                  f"PF={report['summary']['profit_factor']}, "
-                  f"max score={d['max_score']}, score>=80={d['setups_at_score_80_plus']}")
+            full_analyses = precompute_analyses(candles, frame)
+            signal_diagnostics = diagnose_signals(candles, frame, analysis_results=full_analyses)
+            for scenario, directions in scenarios.items():
+                report = run_backtest(
+                    candles, timeframe=frame, fee_rate=args.fee_rate,
+                    allowed_directions=directions,
+                    precomputed_results=full_analyses,
+                )
+                report["market"] = symbol
+                report["data_source"] = "Binance Spot public market-data endpoint"
+                report["candle_count"] = len(candles)
+                report["first_open_time_ms"] = candles[0]["open_time"]
+                report["last_open_time_ms"] = candles[-1]["open_time"]
+                report["research_scenario"] = scenario
+                report["allowed_directions"] = sorted(directions) if directions else ["BUY", "SELL"]
+                report["signal_diagnostics"] = signal_diagnostics
+                filename = f"{symbol}_{frame}_{scenario}.json"
+                (out / filename).write_text(
+                    json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+                )
+                summary = report["summary"]
+                print(f"{symbol} {frame} {scenario}: "
+                      f"{summary['trade_count']} trades, "
+                      f"net R={summary['net_r']:.3f}, "
+                      f"PF={summary['profit_factor']}, "
+                      f"win rate={summary['win_rate_pct']:.1f}%")
+
+            # Chronological holdout: no strategy tuning on the final 30% of candles.
+            # The first 35 candles of the holdout slice are context only, so the
+            # first evaluated signal is formed inside the holdout period.
+            split_index = int(len(candles) * 0.70)
+            periods = {
+                "train_70": candles[:split_index],
+                "holdout_30": candles[split_index - 35:],
+            }
+            for period_name, period_candles in periods.items():
+                period_analyses = precompute_analyses(period_candles, frame)
+                period_diagnostics = diagnose_signals(
+                    period_candles, frame, analysis_results=period_analyses
+                )
+                for scenario, directions in scenarios.items():
+                    report = run_backtest(
+                        period_candles, timeframe=frame, fee_rate=args.fee_rate,
+                        allowed_directions=directions,
+                        precomputed_results=period_analyses,
+                    )
+                    report["market"] = symbol
+                    report["data_source"] = "Binance Spot public market-data endpoint"
+                    report["candle_count"] = len(period_candles)
+                    report["first_open_time_ms"] = period_candles[0]["open_time"]
+                    report["last_open_time_ms"] = period_candles[-1]["open_time"]
+                    report["research_scenario"] = scenario
+                    report["allowed_directions"] = sorted(directions) if directions else ["BUY", "SELL"]
+                    report["evaluation_period"] = period_name
+                    report["signal_diagnostics"] = period_diagnostics
+                    filename = f"{symbol}_{frame}_{period_name}_{scenario}.json"
+                    (out / filename).write_text(
+                        json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+                    )
+                    summary = report["summary"]
+                    print(f"{symbol} {frame} {period_name} {scenario}: "
+                          f"{summary['trade_count']} trades, "
+                          f"net R={summary['net_r']:.3f}, "
+                          f"PF={summary['profit_factor']}, "
+                          f"win rate={summary['win_rate_pct']:.1f}%")
 
 
 if __name__ == "__main__":

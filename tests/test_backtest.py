@@ -64,5 +64,58 @@ class BacktestTests(unittest.TestCase):
             result = run_backtest(rows, warmup=35, fee_rate=0.0)
         self.assertEqual(result["summary"]["trade_count"], 0)
 
+
+    def test_trade_output_includes_signal_and_exit_diagnostics(self):
+        rows = self.candles(37)
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=98.0,
+                                 score=85, reasons=["Bullish structure break"])
+        with patch("balanced_smc.backtest.analyze", return_value=signal):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0)
+        trade = result["trades"][0]
+        self.assertEqual(trade["signal_score"], 85)
+        self.assertEqual(trade["signal_reasons"], ["Bullish structure break"])
+        self.assertEqual(trade["holding_bars"], 1)
+        self.assertEqual(result["diagnostics"]["by_side"]["BUY"]["trade_count"], 1)
+        self.assertEqual(result["diagnostics"]["by_exit_reason"]["end_of_data"]["trade_count"], 1)
+        json.dumps(result, allow_nan=False)
+
+    def test_allowed_directions_filters_only_research_side(self):
+        rows = self.candles(38)
+        signals = [
+            SimpleNamespace(signal="PAPER_SELL", direction="SELL", entry=100.0,
+                            stop_loss=102.0, score=85, reasons=[]),
+            SimpleNamespace(signal="PAPER_BUY", direction="BUY", entry=100.0,
+                            stop_loss=98.0, score=85, reasons=[]),
+        ]
+        with patch("balanced_smc.backtest.analyze", side_effect=signals):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0,
+                                  allowed_directions={"BUY"})
+        self.assertEqual(result["summary"]["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["side"], "BUY")
+
+    def test_precomputed_analyses_match_backtest_without_reanalysis(self):
+        rows = self.candles(37)
+        signal = SimpleNamespace(signal="PAPER_BUY", direction="BUY",
+                                 entry=100.0, stop_loss=98.0,
+                                 score=85, reasons=["cached"])
+        cached = [None] * len(rows)
+        cached[35] = signal
+        with patch("balanced_smc.backtest.analyze", side_effect=AssertionError("should reuse cache")):
+            result = run_backtest(rows, warmup=35, fee_rate=0.0,
+                                  precomputed_results=cached)
+        self.assertEqual(result["summary"]["trade_count"], 1)
+        self.assertEqual(result["trades"][0]["signal_reasons"], ["cached"])
+
+    def test_precomputed_analysis_length_must_match_candles(self):
+        with self.assertRaises(ValueError):
+            run_backtest(self.candles(), precomputed_results=[None])
+
+    def test_allowed_directions_validation(self):
+        for value in (set(), {"LONG"}, ["BUY"]):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    run_backtest(self.candles(), allowed_directions=value)
+
 if __name__ == "__main__":
     unittest.main()
