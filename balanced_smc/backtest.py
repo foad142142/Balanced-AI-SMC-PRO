@@ -1,5 +1,7 @@
 """Candle-by-candle historical backtest for the SMC research engine.
 
+Supports a chronological holdout start index for out-of-sample evaluation.
+
 Signals use closed candles only and entries occur at the next candle open.
 If stop and target are both touched in one candle, stop is assumed first.
 A stop gapped through at candle open is filled at that open, not at the
