@@ -15,6 +15,7 @@ def run_hierarchical_backtest(
     warmup: int = 35,
     target_r: float = 2.0,
     fee_rate: float = 0.0005,
+    slippage_bps_per_side: float = 2.0,
 ) -> dict[str, Any]:
     """Evaluate each closed M5 bar; enter at next M5 open; one position at a time."""
     if not isinstance(warmup, int) or warmup < 30:
@@ -23,6 +24,8 @@ def run_hierarchical_backtest(
         raise ValueError("target_r must be finite and positive")
     if not math.isfinite(float(fee_rate)) or fee_rate < 0 or fee_rate >= 0.1:
         raise ValueError("fee_rate must be finite and in [0, 0.1)")
+    if not math.isfinite(float(slippage_bps_per_side)) or slippage_bps_per_side < 0 or slippage_bps_per_side > 1000:
+        raise ValueError("slippage_bps_per_side must be finite and in [0, 1000]")
     required = ("H4", "H1", "M15", "M5")
     if any(tf not in data for tf in required):
         raise ValueError("H4, H1, M15 and M5 data are required")
@@ -60,6 +63,12 @@ def run_hierarchical_backtest(
 
     trades: list[dict[str, Any]] = []
     evaluated = 0
+    filter_counts = {
+        "htf_bias_passed": 0, "entry_alignment_passed": 0,
+        "m5_trigger_passed": 0, "weighted_score_passed": 0,
+        "all_conditions_passed": 0,
+    }
+    rejection_counts: dict[str, int] = {}
     i = first_valid_index
     while i < len(m5) - 1:
         decision_ms = int(m5[i]["open_time"]) + DURATIONS_MS["M5"]
@@ -70,6 +79,11 @@ def run_hierarchical_backtest(
         }
         result = analyze_hierarchical(history, minimum_score=minimum_score)
         evaluated += 1
+        diag = result.get("diagnostics", {})
+        for key in filter_counts:
+            filter_counts[key] += int(bool(diag.get(key, False)))
+        for reason in diag.get("rejection_reasons", []):
+            rejection_counts[reason] = rejection_counts.get(reason, 0) + 1
         if result["signal"] not in ("PAPER_BUY", "PAPER_SELL"):
             i += 1
             continue
@@ -105,7 +119,8 @@ def run_hierarchical_backtest(
                 exit_i, exit_price, reason = j, target, "take_profit"
                 break
         gross_r = (exit_price-entry)/risk if side == "BUY" else (entry-exit_price)/risk
-        net_r = gross_r - fee_rate*(abs(entry)+abs(exit_price))/risk
+        total_cost_rate = fee_rate + slippage_bps_per_side / 10000.0
+        net_r = gross_r - total_cost_rate*(abs(entry)+abs(exit_price))/risk
         trades.append({
             "side": side, "signal_index": i, "entry_index": entry_i,
             "exit_index": exit_i, "decision_time_ms": decision_ms,
@@ -128,6 +143,10 @@ def run_hierarchical_backtest(
         "strategy": "hierarchical_H4_H1_M15_M5",
         "research_only": True,
         "evaluated_decisions": evaluated,
+        "filter_diagnostics": {
+            "passed_counts": filter_counts,
+            "rejection_counts": rejection_counts,
+        },
         "trades": trades,
         "summary": {
             "trade_count": len(trades), "wins": wins, "losses": losses,
@@ -135,11 +154,12 @@ def run_hierarchical_backtest(
             "net_r": sum(t["net_r"] for t in trades),
             "profit_factor": gains/loss_sum if loss_sum else ("Infinity" if gains > 0 else None),
             "max_drawdown_r": max_dd, "fee_rate_per_side": fee_rate,
+            "slippage_bps_per_side": slippage_bps_per_side,
             "assumptions": [
                 "Only closed candles are evaluated; signals enter at next M5 open.",
                 "Higher-timeframe bars are included only after their close.",
                 "Intrabar stop/target ties resolve stop-first; stop gaps fill at open.",
-                "Spread, funding, partial fills and market impact are not modeled.",
+                "Slippage is a fixed basis-point cost per side; dynamic spread, funding, partial fills and market impact are not modeled.",
             ],
         },
     }
