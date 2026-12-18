@@ -32,6 +32,8 @@ def _prepare(rows: Iterable[Mapping[str, Any]], timeframe: str) -> list[dict[str
             raise ValueError(f"Invalid {timeframe} open_time") from None
         times.append(t)
     duration = DURATIONS_MS[timeframe]
+    if any(b <= a for a, b in zip(times, times[1:])):
+        raise ValueError(f"{timeframe} open_time must be strictly increasing")
     if any(t % duration != 0 for t in times):
         raise ValueError(f"{timeframe} open_time must align to its UTC candle boundary")
     if any(b - a != duration for a, b in zip(times, times[1:])):
