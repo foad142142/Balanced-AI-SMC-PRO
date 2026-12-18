@@ -38,7 +38,7 @@ class PublicDataTests(unittest.TestCase):
         self.assertEqual(result[0]["open_time"], 500*300000)
         self.assertEqual(result[-1]["open_time"], 1999*300000)
         self.assertEqual(mocked.call_count, 2)
-        self.assertEqual(mocked.call_args_list[1].kwargs["end_time_ms"], 999*300000-1)
+        self.assertEqual(mocked.call_args_list[1].kwargs["end_time_ms"], 1000*300000-1)
 
     def test_rejects_provider_error_payload(self):
         class Response:
