@@ -166,7 +166,21 @@ def main() -> None:
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines(symbol, interval, args.limit)
-            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
+            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate,
+                                  exit_mode="fixed")
+            reversal_report = run_backtest(
+                candles, timeframe=frame, fee_rate=args.fee_rate,
+                exit_mode="reversal_aware")
+            report["exit_comparison"] = {
+                "baseline_fixed": report["summary"],
+                "experimental_reversal_aware": reversal_report["summary"],
+                "delta_net_r_reversal_minus_fixed": (
+                    reversal_report["summary"]["net_r"] - report["summary"]["net_r"]),
+                "delta_max_drawdown_r_reversal_minus_fixed": (
+                    reversal_report["summary"]["max_drawdown_r"] -
+                    report["summary"]["max_drawdown_r"]),
+                "note": "Same candles, entry engine, fee assumptions and parameters; research comparison only."
+            }
             report["market"] = symbol
             report["data_source"] = "Binance Spot public market-data endpoint"
             report["candle_count"] = len(candles)
