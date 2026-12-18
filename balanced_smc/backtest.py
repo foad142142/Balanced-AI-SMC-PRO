@@ -1,5 +1,7 @@
 """Candle-by-candle historical backtest for the SMC research engine.
 
+Supports a chronological holdout start index for out-of-sample evaluation.
+
 Signals use closed candles only and entries occur at the next candle open.
 If stop and target are both touched in one candle, stop is assumed first.
 A stop gapped through at candle open is filled at that open, not at the
@@ -51,7 +53,8 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
                  target_r: float = 2.0, fee_rate: float = 0.0,
                  exit_mode: str = "fixed", reversal_lookback: int = 3,
                  reversal_confirmations: int = 2,
-                 reversal_min_adverse_r: float = 0.5) -> dict[str, Any]:
+                 reversal_min_adverse_r: float = 0.5,
+                 start_index: int | None = None) -> dict[str, Any]:
     """Run a single-position backtest on ordered, closed OHLC candles.
 
     fee_rate is the proportional fee per side (0.0005 = 5 bps).
@@ -79,9 +82,12 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
     rows = validate_candles(candles)
     if len(rows) <= warmup:
         raise ValueError("Need more than warmup candles")
+    evaluation_start = warmup if start_index is None else start_index
+    if not isinstance(evaluation_start, int) or evaluation_start < warmup or evaluation_start >= len(rows) - 1:
+        raise ValueError("start_index must be an integer from warmup through the penultimate candle")
 
     trades: list[Trade] = []
-    i = warmup
+    i = evaluation_start
     while i < len(rows) - 1:
         result = analyze(rows[:i+1], timeframe, minimum_score)
         if result.signal not in ("PAPER_BUY", "PAPER_SELL"):
@@ -186,6 +192,7 @@ def run_backtest(candles: Iterable[Mapping[str, float]], timeframe: str = "M15",
             "fee_rate_per_side": float(fee_rate),
             "exit_mode": exit_mode,
             "reversal_min_adverse_r": float(reversal_min_adverse_r),
+            "evaluation_start_index": evaluation_start,
             "reversal_exit_count": sum(t.exit_reason == "reversal_exit" for t in trades),
             "assumptions": [
                 "Signal uses closed candles only; entry is next candle open.",
