@@ -30,6 +30,19 @@ class HierarchicalBacktestTests(unittest.TestCase):
                             self.data["M5"][35]["open_time"]+DURATIONS_MS["M5"]
                             for x in first["H4"]))
 
+    @patch("balanced_smc.mtf_backtest.analyze_hierarchical")
+    def test_waits_for_30_closed_candles_on_each_higher_timeframe(self, mocked):
+        mocked.return_value={"signal":"NO_TRADE","direction":"NONE","score":0}
+        data={tf:make(tf, n) for tf,n in
+              (("H4",40),("H1",40),("M15",40),("M5",120))}
+        report=run_hierarchical_backtest(data,warmup=35)
+        self.assertGreater(report["evaluated_decisions"],0)
+        first=mocked.call_args_list[0].args[0]
+        self.assertGreaterEqual(len(first["M15"]),30)
+        self.assertGreaterEqual(len(first["H1"]),30)
+        self.assertGreaterEqual(len(first["H4"]),30)
+        self.assertEqual(first["M5"][-1]["open_time"],data["M5"][87]["open_time"])
+
     def test_rejects_missing_timeframe(self):
         data=dict(self.data); del data["H1"]
         with self.assertRaisesRegex(ValueError,"required"):
