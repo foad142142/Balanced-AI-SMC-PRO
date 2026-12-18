@@ -166,7 +166,33 @@ def main() -> None:
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines(symbol, interval, args.limit)
-            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
+            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate,
+                                  exit_mode="fixed")
+            reversal_report = run_backtest(
+                candles, timeframe=frame, fee_rate=args.fee_rate,
+                exit_mode="reversal_aware")
+            guarded_report = run_backtest(
+                candles, timeframe=frame, fee_rate=args.fee_rate,
+                exit_mode="reversal_guarded", reversal_min_adverse_r=0.5)
+            report["exit_comparison"] = {
+                "baseline_fixed": report["summary"],
+                "experimental_reversal_aware": reversal_report["summary"],
+                "experimental_reversal_aware_trades": reversal_report["trades"],
+                "experimental_reversal_guarded": guarded_report["summary"],
+                "experimental_reversal_guarded_trades": guarded_report["trades"],
+                "delta_net_r_reversal_minus_fixed": (
+                    reversal_report["summary"]["net_r"] - report["summary"]["net_r"]),
+                "delta_max_drawdown_r_reversal_minus_fixed": (
+                    reversal_report["summary"]["max_drawdown_r"] -
+                    report["summary"]["max_drawdown_r"]),
+                "delta_net_r_guarded_minus_fixed": (
+                    guarded_report["summary"]["net_r"] - report["summary"]["net_r"]),
+                "delta_max_drawdown_r_guarded_minus_fixed": (
+                    guarded_report["summary"]["max_drawdown_r"] -
+                    report["summary"]["max_drawdown_r"]),
+                "guarded_min_adverse_r": 0.5,
+                "note": "Same candles, entry engine, fee assumptions and parameters; research comparison only."
+            }
             report["market"] = symbol
             report["data_source"] = "Binance Spot public market-data endpoint"
             report["candle_count"] = len(candles)
