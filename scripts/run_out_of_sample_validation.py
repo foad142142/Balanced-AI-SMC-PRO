@@ -3,6 +3,7 @@
 The final 30% of each downloaded series is untouched by in-sample evaluation.
 All indicators are recomputed from candles available up to each signal bar.
 Research only; no exchange orders are submitted.
+The report is an exploratory holdout check, not a production approval.
 """
 from __future__ import annotations
 import argparse
