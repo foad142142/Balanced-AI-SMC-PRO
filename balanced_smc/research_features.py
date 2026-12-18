@@ -136,7 +136,7 @@ def market_regime(candles: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     slow = sum(closes[-30:]) / 30
     atr = _atr(rows)
     slope = (closes[-1] - closes[-11]) / atr if atr else 0.0
-    if abs(slope) < 1.0:
+    if abs(slope) < 0.25:
         label = "range_or_transition"
     else:
         label = "trending_up" if fast > slow else "trending_down"
