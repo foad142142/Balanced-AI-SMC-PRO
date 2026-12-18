@@ -62,7 +62,7 @@ def fetch_klines_history(symbol: str, interval: str, total_limit: int = 3000,
     collected: dict[int, dict[str, float]] = {}
     end_time = None
     while len(collected) < total_limit:
-        page_limit = min(1000, total_limit - len(collected))
+        page_limit = 1000
         page = fetch_klines(symbol, interval, page_limit, timeout=timeout,
                             end_time_ms=end_time)
         if not page:
