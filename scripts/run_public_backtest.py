@@ -8,13 +8,14 @@ import argparse
 import json
 from pathlib import Path
 import sys
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from balanced_smc.backtest import run_backtest
 from balanced_smc.engine import analyze
-from balanced_smc.public_data import fetch_klines
+from balanced_smc.public_data import fetch_klines_window
 
 FRAMES = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h"}
 
@@ -198,10 +199,17 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=5000, help="closed candles per market/timeframe (35-5000; downloaded in pages)")
+    parser.add_argument("--days", type=int, default=30, help="shared UTC calendar window in days (7-180)")
     parser.add_argument("--fee-rate", type=float, default=0.0005, help="fee per side; default 5 bps")
     parser.add_argument("--output", default="reports/public_backtests", help="output directory")
     args = parser.parse_args()
+    if not 7 <= args.days <= 180:
+        parser.error("--days must be between 7 and 180")
+    now_utc = datetime.now(timezone.utc)
+    end_utc = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    start_utc = end_utc - timedelta(days=args.days)
+    start_ms = int(start_utc.timestamp() * 1000)
+    end_ms = int(end_utc.timestamp() * 1000) - 1
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     scenarios = {
@@ -211,7 +219,7 @@ def main() -> None:
     }
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
-            candles = fetch_klines(symbol, interval, args.limit)
+            candles = fetch_klines_window(symbol, interval, start_ms, end_ms)
             full_analyses = precompute_analyses(candles, frame)
             signal_diagnostics = diagnose_signals(candles, frame, analysis_results=full_analyses)
             for scenario, directions in scenarios.items():
@@ -223,6 +231,10 @@ def main() -> None:
                 report["market"] = symbol
                 report["data_source"] = "Binance Spot public market-data endpoint"
                 report["candle_count"] = len(candles)
+                report["requested_window_start_utc"] = start_utc.isoformat()
+                report["requested_window_end_utc"] = end_utc.isoformat()
+                report["actual_window_start_utc"] = datetime.fromtimestamp(candles[0]["open_time"] / 1000, timezone.utc).isoformat()
+                report["actual_window_end_utc"] = datetime.fromtimestamp(candles[-1]["open_time"] / 1000, timezone.utc).isoformat()
                 report["first_open_time_ms"] = candles[0]["open_time"]
                 report["last_open_time_ms"] = candles[-1]["open_time"]
                 report["research_scenario"] = scenario
@@ -261,6 +273,10 @@ def main() -> None:
                     report["market"] = symbol
                     report["data_source"] = "Binance Spot public market-data endpoint"
                     report["candle_count"] = len(period_candles)
+                    report["requested_window_start_utc"] = start_utc.isoformat()
+                    report["requested_window_end_utc"] = end_utc.isoformat()
+                    report["actual_window_start_utc"] = datetime.fromtimestamp(period_candles[0]["open_time"] / 1000, timezone.utc).isoformat()
+                    report["actual_window_end_utc"] = datetime.fromtimestamp(period_candles[-1]["open_time"] / 1000, timezone.utc).isoformat()
                     report["first_open_time_ms"] = period_candles[0]["open_time"]
                     report["last_open_time_ms"] = period_candles[-1]["open_time"]
                     report["research_scenario"] = scenario
