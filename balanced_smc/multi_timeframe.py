@@ -35,7 +35,7 @@ def _prepare(rows: Iterable[Mapping[str, Any]], timeframe: str) -> list[dict[str
     if any(t % duration != 0 for t in times):
         raise ValueError(f"{timeframe} open_time must align to its UTC candle boundary")
     if any(b - a != duration for a, b in zip(times, times[1:])):
-        raise ValueError(f"{timeframe} candles must be contiguous with no missing intervals")
+        raise ValueError(f"{timeframe} open_time must be strictly increasing and contiguous with no missing intervals")
     # Keep timestamps alongside normalized OHLC; validate_candles checks bounds.
     normalized = validate_candles(raw)
     return [{**candle, "open_time": t} for candle, t in zip(normalized, times)]
