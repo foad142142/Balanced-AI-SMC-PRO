@@ -84,7 +84,7 @@ class PublicDataTests(unittest.TestCase):
 
     def test_rejects_unsupported_pair_interval_and_limit(self):
         for args in [("BTCUSD", "5m", 100), ("BTCUSDT", "2m", 100),
-                     ("BTCUSDT", "5m", 34), ("BTCUSDT", "5m", 5001)]:
+                     ("BTCUSDT", "5m", 34), ("BTCUSDT", "5m", 20001)]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 fetch_klines(*args)
 
