@@ -10,10 +10,12 @@ on:
     branches:
       - research/mtf-diagnostics
       - research/strategy-benchmark-lab
+      - feature/telegram-paper-interface
     paths:
       - "balanced_smc/strategy_benchmark.py"
       - "scripts/run_strategy_benchmark.py"
       - "tests/test_strategy_benchmark.py"
+      - "balanced_smc/public_data.py"
       - ".github/workflows/strategy-benchmark.yml"
 jobs:
   benchmark:
