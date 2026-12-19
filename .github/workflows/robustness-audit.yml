@@ -14,6 +14,7 @@ on:
       - "balanced_smc/strategy_benchmark.py"
       - "scripts/run_robustness_audit.py"
       - "tests/test_robustness.py"
+      - "tests/test_strategy_benchmark.py"
       - ".github/workflows/robustness-audit.yml"
   push:
     branches:
