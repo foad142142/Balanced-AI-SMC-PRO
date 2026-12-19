@@ -150,6 +150,80 @@ def institutional_orderflow_proxy(rows: list[dict[str, float]], i: int) -> Signa
     return None
 
 
+def advanced_price_action(rows: list[dict[str, float]], i: int) -> Signal | None:
+    """Trend-aligned price action: failed range break, reclaim, then confirmation."""
+    if i < 60:
+        return None
+    prior_closes = [x["close"] for x in rows[i-59:i+1]]
+    ema50 = _ema(prior_closes, 50)
+    atr = _atr(rows, i, 14)
+    if atr <= 0:
+        return None
+    # Look for a failed break in the last three completed candles. The reference
+    # range is calculated strictly before the sweep candle.
+    for k in range(i-1, max(i-4, 20)-1, -1):
+        ref = rows[k-20:k]
+        if len(ref) < 20:
+            continue
+        hi = max(x["high"] for x in ref)
+        lo = min(x["low"] for x in ref)
+        sweep = rows[k]
+        confirm = rows[i]
+        if (confirm["close"] > ema50 and sweep["low"] < lo
+                and sweep["close"] > lo and confirm["close"] > sweep["high"]
+                and confirm["close"] > confirm["open"]
+                and abs(confirm["close"]-confirm["open"]) >= .35*atr):
+            return {"side":"BUY", "stop":min(sweep["low"], confirm["low"])-.10*atr,
+                    "reason":"pa_uptrend_failed_break_reclaim_confirmation"}
+        if (confirm["close"] < ema50 and sweep["high"] > hi
+                and sweep["close"] < hi and confirm["close"] < sweep["low"]
+                and confirm["close"] < confirm["open"]
+                and abs(confirm["close"]-confirm["open"]) >= .35*atr):
+            return {"side":"SELL", "stop":max(sweep["high"], confirm["high"])+.10*atr,
+                    "reason":"pa_downtrend_failed_break_reject_confirmation"}
+    return None
+
+
+def advanced_smc(rows: list[dict[str, float]], i: int) -> Signal | None:
+    """SMC-style sweep -> displacement/structure shift -> FVG confirmation.
+
+    This is an OHLC proxy, not actual institutional order-flow data.
+    """
+    if i < 60:
+        return None
+    atr = _atr(rows, i, 14)
+    if atr <= 0:
+        return None
+    ema50 = _ema([x["close"] for x in rows[i-49:i+1]], 50)
+    confirm = rows[i]
+    # Sweep happened within the previous three closed candles. Its liquidity
+    # reference uses only the 20 bars preceding that sweep.
+    for k in range(i-1, i-4, -1):
+        ref = rows[k-20:k]
+        if len(ref) != 20:
+            continue
+        hi = max(x["high"] for x in ref)
+        lo = min(x["low"] for x in ref)
+        sweep = rows[k]
+        bullish_fvg = confirm["low"] > rows[i-2]["high"]
+        bearish_fvg = confirm["high"] < rows[i-2]["low"]
+        bull_shift = (confirm["close"] > sweep["high"]
+                      and confirm["close"] > confirm["open"]
+                      and confirm["close"]-confirm["open"] >= .60*atr)
+        bear_shift = (confirm["close"] < sweep["low"]
+                      and confirm["close"] < confirm["open"]
+                      and confirm["open"]-confirm["close"] >= .60*atr)
+        if (sweep["low"] < lo and sweep["close"] > lo and
+                confirm["close"] > ema50 and bull_shift and bullish_fvg):
+            return {"side":"BUY", "stop":sweep["low"]-.15*atr,
+                    "reason":"smc_sellside_sweep_displacement_structure_shift_fvg"}
+        if (sweep["high"] > hi and sweep["close"] < hi and
+                confirm["close"] < ema50 and bear_shift and bearish_fvg):
+            return {"side":"SELL", "stop":sweep["high"]+.15*atr,
+                    "reason":"smc_buyside_sweep_displacement_structure_shift_fvg"}
+    return None
+
+
 STRATEGIES: dict[str, Strategy] = {
     "trend_pullback": trend_pullback,
     "range_mean_reversion": range_mean_reversion,
@@ -157,6 +231,8 @@ STRATEGIES: dict[str, Strategy] = {
     "liquidity_sweep_reversal": liquidity_sweep_reversal,
     "smc_score80_baseline": smc_baseline,
     "institutional_orderflow_proxy": institutional_orderflow_proxy,
+    "advanced_price_action": advanced_price_action,
+    "advanced_smc": advanced_smc,
 }
 
 
