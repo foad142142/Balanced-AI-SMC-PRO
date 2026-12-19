@@ -4,7 +4,7 @@ on:
     branches:
       - feature/telegram-paper-interface
     paths:
-      - "balanced_smc/telegram_app.py"\n      - "balanced_smc/telegram_status.py"
+      - "balanced_smc/telegram_app.py"
       - "balanced_smc/telegram_status.py"
       - "tests/test_telegram_status.py"
       - "run_telegram_bot.py"
