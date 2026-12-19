@@ -6,6 +6,15 @@ on:
         description: M15 candles per symbol
         required: false
         default: "10000"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "balanced_smc/robustness.py"
+      - "balanced_smc/strategy_benchmark.py"
+      - "scripts/run_robustness_audit.py"
+      - "tests/test_robustness.py"
+      - ".github/workflows/robustness-audit.yml"
   push:
     branches:
       - research/walk-forward-robustness
