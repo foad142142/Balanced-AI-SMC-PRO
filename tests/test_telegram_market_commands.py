@@ -9,7 +9,7 @@ class TelegramMarketCommandTests(unittest.TestCase):
         interval_ms = FRAMES["M15"][1]
         now = 10_000_000
         candles = [{"open_time": now - interval_ms - 1_000}]
-        fresh, age = _freshness(candles, "M15")
+        fresh, age = _freshness(candles, "M15", now_ms=now)
         self.assertTrue(fresh)
         self.assertEqual(age, 1_000)
 
@@ -17,7 +17,7 @@ class TelegramMarketCommandTests(unittest.TestCase):
         interval_ms = FRAMES["H1"][1]
         now = 20_000_000
         candles = [{"open_time": now - 5 * interval_ms}]
-        fresh, age = _freshness(candles, "H1")
+        fresh, age = _freshness(candles, "H1", now_ms=now)
         self.assertFalse(fresh)
         self.assertGreater(age, 3 * interval_ms)
 
