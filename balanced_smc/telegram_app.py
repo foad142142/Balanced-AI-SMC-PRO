@@ -35,9 +35,10 @@ async def _authorized(update: Update) -> bool:
         return False
     return True
 
-def _freshness(candles: list[dict], timeframe: str) -> tuple[bool, int]:
+def _freshness(candles: list[dict], timeframe: str, now_ms: int | None = None) -> tuple[bool, int]:
     interval_ms = FRAMES[timeframe][1]
-    now_ms = int(__import__("time").time() * 1000)
+    if now_ms is None:
+        now_ms = int(__import__("time").time() * 1000)
     age_ms = now_ms - (int(candles[-1]["open_time"]) + interval_ms)
     return age_ms <= 3 * interval_ms, max(0, age_ms)
 
