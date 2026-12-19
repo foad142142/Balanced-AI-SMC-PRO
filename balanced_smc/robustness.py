@@ -29,6 +29,10 @@ def summarize_trades(trades: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _profit_factor_above_one(value: Any) -> bool:
+    return value == "Infinity" or (isinstance(value, (int, float)) and value > 1.0)
+
+
 def audit_candidate(
     fold_trades: Mapping[str, list[list[Mapping[str, Any]]]],
     min_trades: int = 30,
@@ -54,10 +58,10 @@ def audit_candidate(
     result["eligible"] = bool(
         base["aggregate"]["trade_count"] >= min_trades
         and base["aggregate"]["net_r"] > 0
-        and isinstance(base_pf, (int, float)) and base_pf > 1.0
+        and _profit_factor_above_one(base_pf)
         and base["positive_folds"] >= min_positive_folds
         and stress["aggregate"]["net_r"] > 0
-        and isinstance(stress_pf, (int, float)) and stress_pf > 1.0
+        and _profit_factor_above_one(stress_pf)
         and stress["positive_folds"] >= min_positive_folds
     )
     base_trades = [trade for fold in fold_trades["base"] for trade in fold]
