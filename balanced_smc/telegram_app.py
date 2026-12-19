@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging, os
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
-from .telegram_status import build_status_text, build_report_text
+from .telegram_status import build_status_text, build_report_text, initialize_paper_db
 
 LOG = logging.getLogger("balanced_smc.telegram")
 
@@ -65,7 +65,7 @@ def main() -> None:
         raise RuntimeError("Only BOT_MODE=paper is permitted in this build")
     if not _allowed_ids():
         raise RuntimeError("Set TELEGRAM_ALLOWED_USER_IDS before starting the bot")
-    build_application(os.getenv("TELEGRAM_BOT_TOKEN", "")).run_polling(allowed_updates=Update.ALL_TYPES)
+    initialize_paper_db()\n    build_application(os.getenv("TELEGRAM_BOT_TOKEN", "")).run_polling(allowed_updates=Update.ALL_TYPES)
 
 if __name__ == "__main__":
     main()
