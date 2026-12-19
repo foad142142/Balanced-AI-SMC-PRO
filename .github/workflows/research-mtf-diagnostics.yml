@@ -1,0 +1,36 @@
+name: Research MTF diagnostics
+
+on:
+  push:
+    branches: [research/mtf-diagnostics]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests-and-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run 90-day MTF diagnostics on public candles
+        run: python scripts/run_hierarchical_backtest.py --limit 25920 --fee-rate 0.0005 --slippage-bps-per-side 2
+      - name: Upload diagnostic reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtf-filter-diagnostics-90d
+          path: reports/hierarchical_backtests/*.json
+          if-no-files-found: error
+          retention-days: 14

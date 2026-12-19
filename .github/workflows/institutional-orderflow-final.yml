@@ -1,0 +1,31 @@
+name: Institutional Order Flow Final Research
+on:
+  push:
+    branches:
+      - research/institutional-orderflow-final
+    paths:
+      - "balanced_smc/strategy_benchmark.py"
+      - "scripts/run_strategy_benchmark.py"
+      - "tests/test_strategy_benchmark.py"
+      - ".github/workflows/institutional-orderflow-final.yml"
+  workflow_dispatch:
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run six-strategy institutional comparison on BTC ETH SOL
+        run: python scripts/run_strategy_benchmark.py --limit 10000 --fee-rate 0.0005 --slippage-bps 2
+      - name: Upload final research reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: institutional-orderflow-final
+          path: reports/strategy_benchmark/*.json
+          if-no-files-found: error
+          retention-days: 14
