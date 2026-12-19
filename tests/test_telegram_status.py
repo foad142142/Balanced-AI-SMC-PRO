@@ -35,13 +35,12 @@ class TelegramStatusTests(unittest.TestCase):
     def test_report_sums_wins_and_losses_and_drawdown(self):
         with tempfile.TemporaryDirectory() as directory:
             db = str(Path(directory) / "trades.sqlite3")
+            initialize_paper_db(db)
             with sqlite3.connect(db) as connection:
-                connection.execute(
-                    "CREATE TABLE paper_trades (net_r REAL NOT NULL)"
-                )
                 connection.executemany(
-                    "INSERT INTO paper_trades(net_r) VALUES (?)",
-                    [(2.0,), (-1.0,), (-0.5,), (0.0,)]
+                    "INSERT INTO paper_trades(symbol, side, net_r) VALUES (?, ?, ?)",
+                    [("BTCUSDT", "BUY", 2.0), ("BTCUSDT", "SELL", -1.0),
+                     ("ETHUSDT", "BUY", -0.5), ("ETHUSDT", "SELL", 0.0)]
                 )
             text = build_report_text(db)
         self.assertIn("تعداد معاملات بسته‌شده: 4", text)
