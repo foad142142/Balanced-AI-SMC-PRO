@@ -6,7 +6,11 @@ on:
     paths:
       - "balanced_smc/telegram_app.py"
       - "balanced_smc/telegram_status.py"
+      - "balanced_smc/public_data.py"
+      - "balanced_smc/engine.py"
+      - "balanced_smc/strategy_benchmark.py"
       - "tests/test_telegram_status.py"
+      - "tests/test_telegram_market_commands.py"
       - "run_telegram_bot.py"
       - "requirements.txt"
       - ".github/workflows/telegram-paper-tests.yml"
