@@ -1,0 +1,22 @@
+name: Telegram paper interface tests
+on:
+  push:
+    branches:
+      - feature/telegram-paper-interface
+    paths:
+      - "balanced_smc/telegram_app.py"
+      - "balanced_smc/telegram_status.py"
+      - "tests/test_telegram_status.py"
+      - "run_telegram_bot.py"
+      - "requirements.txt"
+      - ".github/workflows/telegram-paper-tests.yml"
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
