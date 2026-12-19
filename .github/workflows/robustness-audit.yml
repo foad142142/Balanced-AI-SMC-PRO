@@ -1,0 +1,37 @@
+name: Strategy Walk-Forward Robustness Audit
+on:
+  workflow_dispatch:
+    inputs:
+      candles:
+        description: M15 candles per symbol
+        required: false
+        default: "10000"
+  push:
+    branches:
+      - research/walk-forward-robustness
+    paths:
+      - "balanced_smc/robustness.py"
+      - "scripts/run_robustness_audit.py"
+      - "tests/test_robustness.py"
+      - ".github/workflows/robustness-audit.yml"
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run five-fold walk-forward and cost sensitivity audit
+        run: python scripts/run_robustness_audit.py --limit "${{ inputs.candles || '10000' }}" --folds 5 --fee-rate 0.0005 --base-slippage-bps 2 --stress-slippage-bps 10
+      - name: Upload robustness reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: strategy-walk-forward-robustness
+          path: reports/robustness_audit/*.json
+          if-no-files-found: error
+          retention-days: 14
