@@ -1,4 +1,4 @@
-"""Research-only fair benchmark for independent OHLC strategy families.
+"""Research-only fair benchmark for independent OHLC strategy families, including advanced PA and SMC variants.
 
 All signals are computed from closed candles. The simulator enters at the next
 bar open, uses one position at a time, resolves stop/target ties stop-first,
