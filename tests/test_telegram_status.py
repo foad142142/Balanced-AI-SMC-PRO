@@ -24,7 +24,7 @@ class TelegramStatusTests(unittest.TestCase):
             text = build_report_text(db)
         self.assertIn("تعداد معاملات بسته‌شده: 4", text)
         self.assertIn("برآیند خالص: +0.50R", text)
-        self.assertIn("Profit Factor: 1.33", text)\n        self.assertIn("حداکثر افت از قله: 1.00R", text)
+        self.assertIn("Profit Factor: 1.33", text)\n        self.assertIn("حداکثر افت از قله: 1.50R", text)
 
 if __name__ == "__main__":
     unittest.main()
