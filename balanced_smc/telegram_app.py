@@ -10,6 +10,7 @@ from .telegram_status import build_status_text, build_report_text, initialize_pa
 from .public_data import fetch_klines_history
 from .engine import analyze
 from .strategy_benchmark import compare_strategies
+from .multi_timeframe import analyze_hierarchical
 
 LOG = logging.getLogger("balanced_smc.telegram")
 FRAMES = {"M5": ("5m", 300_000), "M15": ("15m", 900_000),
@@ -66,39 +67,45 @@ async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not symbol.isalnum() or not symbol.endswith("USDT"):
         await update.effective_message.reply_text("نماد باید به شکل BTCUSDT باشد.")
         return
-    await update.effective_message.reply_text(f"در حال دریافت کندل‌های بسته‌شده {symbol} از منبع عمومی Binance...")
-    lines = [f"تحلیل پژوهشی {symbol}", "منبع: Binance Spot | فقط کندل بسته‌شده"]
-    results = {}
+    await update.effective_message.reply_text(
+        f"در حال دریافت داده‌های بسته‌شده H4/H1/M15/M5 برای {symbol}..."
+    )
     try:
+        market_data = {}
         for tf, (interval, _) in FRAMES.items():
             candles = fetch_klines_history(symbol, interval, total_limit=300)
             fresh, age_ms = _freshness(candles, tf)
             if not fresh:
-                lines.append(f"{tf}: داده قدیمی است؛ سیگنال صادر نشد.")
-                continue
-            result = analyze(candles, timeframe=tf, minimum_score=80)
-            results[tf] = result
-            side = result.direction
-            label = "بدون معامله"
-            if result.signal in ("PAPER_BUY", "PAPER_SELL"):
-                label = f"نامزد معامله آزمایشی {result.direction}"
-            lines.append(f"{tf}: {label} | امتیاز {result.score}/100")
-            if result.entry is not None:
-                lines.append(f"  ورود {result.entry:.6g} | حدضرر {result.stop_loss:.6g} | TP1 {result.take_profit_1:.6g} | TP2 {result.take_profit_2:.6g}")
-        # A directional candidate is not an executable trade: report alignment only.
-        qualified = {tf: r.direction for tf, r in results.items()
-                     if r.signal in ("PAPER_BUY", "PAPER_SELL")}
-        if all(tf in results for tf in ("H4", "H1", "M15", "M5")):
-            dirs = [results[tf].direction for tf in ("H4", "H1", "M15", "M5")]
-            if len(set(dirs)) == 1 and dirs[0] in ("BUY", "SELL") and len(qualified) == 4:
-                lines.append(f"هم‌جهتی چهار تایم‌فریم: تأیید اولیه {dirs[0]} (هنوز فقط پژوهشی)")
-            else:
-                lines.append("هم‌جهتی چهار تایم‌فریم کامل نیست؛ معامله تأیید نشد.")
-        lines.append("توجه: این اسکن، بک‌تست یا تضمین سود نیست و اسپرد/لغزش لحظه‌ای در آن محاسبه نشده است.")
-        await update.effective_message.reply_text("\n".join(lines))
+                await update.effective_message.reply_text(
+                    f"داده {tf} قدیمی است؛ برای جلوگیری از سیگنال اشتباه اسکن متوقف شد."
+                )
+                return
+            market_data[tf] = candles
+        result = analyze_hierarchical(market_data, minimum_score=80)
+        lines = [
+            f"تحلیل سلسله‌مراتبی {symbol}",
+            "منبع: Binance Spot عمومی | فقط کندل‌های بسته‌شده",
+        ]
+        for tf in ("H4", "H1", "M15", "M5"):
+            item = result["timeframes"][tf]
+            lines.append(f"{tf}: {item['direction']} | امتیاز {item['score']}/100")
+        lines.append(f"امتیاز ترکیبی: {result['score']}/100")
+        if result["signal"] in ("PAPER_BUY", "PAPER_SELL"):
+            lines.append(f"نامزد معامله آزمایشی: {result['direction']}")
+            lines.append(
+                f"ورود {result['entry']:.6g} | حدضرر {result['stop_loss']:.6g} | "
+                f"TP1 {result['take_profit_1']:.6g} | TP2 {result['take_profit_2']:.6g}"
+            )
+        else:
+            lines.append("نتیجه: NO TRADE؛ شروط هم‌جهتی و امتیاز کامل برقرار نیست.")
+            lines.extend(result.get("reasons", [])[-2:])
+        lines.append("این خروجی فقط تحلیل پژوهشی است؛ اسپرد و لغزش لحظه‌ای اعمال نشده و سفارش واقعی ارسال نمی‌شود.")
+        await update.effective_message.reply_text("\\n".join(lines))
     except Exception as exc:
         LOG.exception("Market scan failed")
-        await update.effective_message.reply_text(f"اسکن کامل نشد: {type(exc).__name__}: {exc}")
+        await update.effective_message.reply_text(
+            f"اسکن کامل نشد: {type(exc).__name__}: {exc}"
+        )
 
 async def benchmark(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not await _authorized(update): return
