@@ -1,5 +1,6 @@
 """Persian Telegram interface for Balanced AI-SMC PRO. Research/paper mode only."""
 from __future__ import annotations
+import asyncio
 import logging
 import os
 
@@ -73,7 +74,7 @@ async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         market_data = {}
         for tf, (interval, _) in FRAMES.items():
-            candles = fetch_klines_history(symbol, interval, total_limit=300)
+            candles = await asyncio.to_thread(fetch_klines_history, symbol, interval, 300)
             fresh, age_ms = _freshness(candles, tf)
             if not fresh:
                 await update.effective_message.reply_text(
@@ -81,7 +82,7 @@ async def scan(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 )
                 return
             market_data[tf] = candles
-        result = analyze_hierarchical(market_data, minimum_score=80)
+        result = await asyncio.to_thread(analyze_hierarchical, market_data, 80)
         lines = [
             f"تحلیل سلسله‌مراتبی {symbol}",
             "منبع: Binance Spot عمومی | فقط کندل‌های بسته‌شده",
@@ -117,13 +118,13 @@ async def benchmark(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(f"در حال مقایسه شش استراتژی روی {symbol} {timeframe}...")
     try:
         interval = FRAMES[timeframe][0]
-        candles = fetch_klines_history(symbol, interval, total_limit=500)
+        candles = await asyncio.to_thread(fetch_klines_history, symbol, interval, 500)
         fresh, age_ms = _freshness(candles, timeframe)
         if not fresh:
             await update.effective_message.reply_text("داده دریافتی قدیمی است؛ آزمون متوقف شد.")
             return
-        comparison = compare_strategies(
-            candles, target_r=2.0, fee_rate=0.0005,
+        comparison = await asyncio.to_thread(
+            compare_strategies, candles, target_r=2.0, fee_rate=0.0005,
             slippage_bps_per_side=2.0, warmup=60
         )
         lines = [f"مقایسه پژوهشی {symbol} / {timeframe}",
