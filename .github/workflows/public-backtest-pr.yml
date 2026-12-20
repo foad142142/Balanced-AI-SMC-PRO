@@ -25,8 +25,11 @@ on:
       - "tests/test_public_data.py"
       - ".github/workflows/public-backtest-pr.yml"
       - "balanced_smc/research_registry.py"
+      - "balanced_smc/validation.py"
+      - "tests/test_validation.py"
+      - "tests/test_public_data.py"
   pull_request:
-    branches: [main]
+    branches: [main, product/demo-paper-sim-v1]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "scripts/run_public_backtest.py"
