@@ -1,7 +1,7 @@
 import json
 import unittest
 from unittest.mock import patch
-from balanced_smc.public_data import fetch_klines, fetch_klines_range
+from balanced_smc.public_data import fetch_klines, fetch_klines_range, fetch_lbank_funding_history
 
 
 def fake_row(open_time, close_time, price="100"):
@@ -43,6 +43,25 @@ class PublicDataTests(unittest.TestCase):
         self.assertEqual(len(result), 1035)
         self.assertEqual(len({x["open_time"] for x in result}), 1035)
         self.assertEqual(result[-1]["open_time"], 1034*300000)
+
+    def test_lbank_funding_history_normalizes_signed_rates(self):
+        payload = {"code": 200, "message": "Success", "data": {
+            "total": 2, "list": [
+                {"symbol": "BTCUSDT", "capitalRate": "0.0001", "fdRtTime": "3000"},
+                {"symbol": "BTCUSDT", "capitalRate": "-0.0002", "fdRtTime": "6000"},
+            ]
+        }}
+        with patch("balanced_smc.public_data.urlopen", return_value=Response(payload)):
+            result = fetch_lbank_funding_history("BTCUSDT", 1000, 7000)
+        self.assertEqual([x["funding_rate"] for x in result], [0.0001, -0.0002])
+        self.assertEqual([x["funding_time_ms"] for x in result], [3000, 6000])
+
+    def test_lbank_funding_history_rejects_bad_range_and_payload(self):
+        with self.assertRaises(ValueError):
+            fetch_lbank_funding_history("BTCUSDT", 0, 91*24*60*60*1000)
+        with patch("balanced_smc.public_data.urlopen", return_value=Response({"code": 500})):
+            with self.assertRaises(ValueError):
+                fetch_lbank_funding_history("BTCUSDT", 1000, 7000)
 
     def test_range_fetch_rejects_nonadvancing_page(self):
         page = [fake_row(0, 299999) for _ in range(1000)]

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from balanced_smc.backtest import run_backtest
 from balanced_smc.engine import analyze
-from balanced_smc.public_data import fetch_klines_range
+from balanced_smc.public_data import fetch_klines_range, fetch_lbank_funding_history
 from balanced_smc.validation import apply_execution_costs, run_walk_forward
 
 FRAMES = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h"}
@@ -87,7 +88,8 @@ def main() -> None:
                         help="fee per side; default 5 bps")
     parser.add_argument("--spread-bps", type=float, default=2.0, help="modeled spread per side in basis points")
     parser.add_argument("--slippage-bps", type=float, default=2.0, help="modeled slippage per side in basis points")
-    parser.add_argument("--funding-bps-per-8h", type=float, default=0.0, help="funding charge per 8h; default 0 for spot")
+    parser.add_argument("--funding-bps-per-8h", type=float, default=0.0, help="signed constant funding scenario per 8h; used only when historical funding is disabled")
+    parser.add_argument("--funding-source", choices=("constant", "lbank"), default="constant", help="use constant scenario or timestamped LBank Linear Futures history; price candles remain Binance Spot proxies")
     parser.add_argument("--walk-forward-folds", type=int, default=3, help="chronological holdout folds (2-10)")
     parser.add_argument("--output", default="reports/public_backtests",
                         help="output directory")
@@ -96,10 +98,12 @@ def main() -> None:
     args = parser.parse_args()
     if not 1 <= args.days <= 90:
         parser.error("--days must be between 1 and 90")
-    if args.fee_rate < 0 or args.fee_rate >= 0.1:
-        parser.error("--fee-rate must be in [0, 0.1)")
-    if min(args.spread_bps, args.slippage_bps, args.funding_bps_per_8h) < 0:
-        parser.error("execution cost assumptions must be non-negative")
+    if not math.isfinite(args.fee_rate) or args.fee_rate < 0 or args.fee_rate >= 0.1:
+        parser.error("--fee-rate must be finite and in [0, 0.1)")
+    if any(not math.isfinite(x) or x < 0 for x in (args.spread_bps, args.slippage_bps)):
+        parser.error("spread and slippage assumptions must be finite and non-negative")
+    if not math.isfinite(args.funding_bps_per_8h):
+        parser.error("--funding-bps-per-8h must be finite; signed rates are allowed")
     if not 2 <= args.walk_forward_folds <= 10:
         parser.error("--walk-forward-folds must be between 2 and 10")
 
@@ -127,7 +131,11 @@ def main() -> None:
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines_range(symbol, interval, start_time_ms, end_time_ms)
-            dataset_bytes = json.dumps(candles, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+            funding_events = None
+            if args.funding_source == "lbank":
+                funding_events = fetch_lbank_funding_history(
+                    symbol, int(candles[0]["open_time"]), int(candles[-1]["open_time"]))
+            dataset_bytes = json.dumps({"candles": candles, "funding_events": funding_events}, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
             dataset_hash = hashlib.sha256(dataset_bytes).hexdigest()
             manifest = {
                 "strategy": "balanced_smc_v1",
@@ -135,14 +143,14 @@ def main() -> None:
                 "market": "crypto_spot",
                 "symbol": symbol,
                 "timeframe": frame,
-                "data_source": "binance_spot_public_klines",
+                "data_source": "binance_spot_public_klines+lbank_linear_funding" if funding_events is not None else "binance_spot_public_klines",
                 "dataset_id": "sha256:" + dataset_hash,
                 "date_start": str(candles[0]["open_time"]),
                 "date_end": str(candles[-1]["open_time"]),
                 "parameters": {"minimum_score": 80, "warmup": 35, "target_r": 2.0,
                                "window_days": args.days},
                 "costs": {"fee_rate_per_side": args.fee_rate, "slippage_bps_per_side": args.slippage_bps,
-                          "spread_bps_per_side": args.spread_bps, "funding_bps_per_8h": args.funding_bps_per_8h},
+                          "spread_bps_per_side": args.spread_bps, "funding_bps_per_8h": args.funding_bps_per_8h, "funding_source": args.funding_source},
                 "protocol": "closed_candle_next_open_stop_first_costed_walk_forward_v1",
                 "engine_version": code_commit,
                 "metadata": {
@@ -168,13 +176,14 @@ def main() -> None:
                 report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
                 report = apply_execution_costs(report, candles, spread_bps=args.spread_bps,
                     slippage_bps=args.slippage_bps, funding_bps_per_8h=args.funding_bps_per_8h,
-                    fee_rate_per_side=args.fee_rate)
+                    fee_rate_per_side=args.fee_rate, funding_events=funding_events)
                 report["walk_forward"] = run_walk_forward(candles, timeframe=frame,
                     folds=args.walk_forward_folds, fee_rate=args.fee_rate,
                     spread_bps=args.spread_bps, slippage_bps=args.slippage_bps,
-                    funding_bps_per_8h=args.funding_bps_per_8h)
+                    funding_bps_per_8h=args.funding_bps_per_8h, funding_events=funding_events)
                 report["market"] = symbol
-                report["data_source"] = "Binance Spot public market-data endpoint"
+                report["data_source"] = ("Binance Spot candles with LBank Linear Futures historical funding events (spot-price proxy; not LBank futures execution data)" if funding_events is not None else "Binance Spot public market-data endpoint")
+                report["funding_events_count"] = len(funding_events) if funding_events is not None else 0
                 report["candle_count"] = len(candles)
                 report["first_open_time_ms"] = candles[0]["open_time"]
                 report["last_open_time_ms"] = candles[-1]["open_time"]

@@ -19,6 +19,7 @@ def apply_execution_costs(
     slippage_bps: float = 2.0,
     funding_bps_per_8h: float = 0.0,
     fee_rate_per_side: float = 0.0005,
+    funding_events: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Apply additional adverse round-trip costs to the existing net-R trades.
 
@@ -27,10 +28,11 @@ def apply_execution_costs(
     """
     for name, value in (("spread_bps", spread_bps),
                         ("slippage_bps", slippage_bps),
-                        ("funding_bps_per_8h", funding_bps_per_8h),
                         ("fee_rate_per_side", fee_rate_per_side)):
         if not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative")
+    if not math.isfinite(float(funding_bps_per_8h)):
+        raise ValueError("funding_bps_per_8h must be finite; negative rates are valid funding credits")
     trades = report.get("trades", [])
     for trade in trades:
         entry, exit_price = float(trade["entry"]), float(trade["exit"])
@@ -46,8 +48,20 @@ def apply_execution_costs(
         if "open_time" in candles[trade["entry_time_index"]] and "open_time" in candles[trade["exit_time_index"]]:
             elapsed_ms = max(0, int(candles[trade["exit_time_index"]]["open_time"]) -
                              int(candles[trade["entry_time_index"]]["open_time"]))
-        funding_intervals = elapsed_ms / (8 * 60 * 60 * 1000)
-        funding_r = entry * (funding_bps_per_8h / 10000.0) * funding_intervals / risk
+        funding_sign = 1.0 if trade.get("side", "BUY") == "BUY" else -1.0
+        if funding_events is not None:
+            entry_time = int(candles[trade["entry_time_index"]]["open_time"])
+            exit_time = int(candles[trade["exit_time_index"]]["open_time"])
+            event_rates = [float(event["funding_rate"]) for event in funding_events
+                           if entry_time < int(event["funding_time_ms"]) <= exit_time]
+            if any(not math.isfinite(rate) for rate in event_rates):
+                raise ValueError("Funding event rates must be finite")
+            # LBank capitalRate is a decimal rate (e.g. 0.0001 = 1 bp).
+            funding_r = funding_sign * entry * sum(event_rates) / risk
+        else:
+            funding_intervals = elapsed_ms / (8 * 60 * 60 * 1000)
+            funding_r = (funding_sign * entry * (funding_bps_per_8h / 10000.0)
+                         * funding_intervals / risk)
         trade["pre_execution_cost_r"] = trade["outcome_r"]
         trade["spread_cost_r"] = spread_r
         trade["slippage_cost_r"] = slippage_r
@@ -77,6 +91,8 @@ def apply_execution_costs(
             "spread_bps_per_side": spread_bps,
             "slippage_bps_per_side": slippage_bps,
             "funding_bps_per_8h": funding_bps_per_8h,
+            "funding_source": "timestamped_historical_events" if funding_events is not None else "constant_rate_scenario",
+            "funding_event_count": len(funding_events) if funding_events is not None else None,
         },
         "assumptions": list(summary.get("assumptions", [])) + [
             "Additional spread and slippage are modeled adversely on entry and exit.",
@@ -99,6 +115,7 @@ def run_walk_forward(
     spread_bps: float = 2.0,
     slippage_bps: float = 2.0,
     funding_bps_per_8h: float = 0.0,
+    funding_events: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate fixed rules on consecutive future-only test windows.
 
@@ -119,10 +136,13 @@ def run_walk_forward(
         window = list(candles[window_start:test_end])
         report = run_backtest(window, timeframe=timeframe, minimum_score=minimum_score,
                               warmup=warmup, target_r=target_r, fee_rate=fee_rate)
+        # Events use absolute UTC timestamps, so the same event list can be
+        # filtered against each fold's absolute entry/exit candle timestamps.
         apply_execution_costs(report, window, spread_bps=spread_bps,
                               slippage_bps=slippage_bps,
                               funding_bps_per_8h=funding_bps_per_8h,
-                              fee_rate_per_side=fee_rate)
+                              fee_rate_per_side=fee_rate,
+                              funding_events=funding_events)
         results.append({
             "fold": fold + 1,
             "test_start_index": test_start,
