@@ -1,5 +1,13 @@
 name: Independent SMC proof engine audit
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "balanced_smc/proof_engine.py"
+      - "scripts/run_proof_engine_audit.py"
+      - "tests/test_proof_engine.py"
+      - ".github/workflows/proof-engine-audit.yml"
   push:
     branches:
       - research/independent-smc-proof-audit
