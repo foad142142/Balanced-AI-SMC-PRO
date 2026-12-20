@@ -20,6 +20,8 @@ on:
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
       - "balanced_smc/engine.py"
+      - "balanced_smc/validation.py"
+      - "tests/test_validation.py"
       - "tests/test_public_data.py"
       - ".github/workflows/public-backtest-pr.yml"
       - "balanced_smc/research_registry.py"
@@ -66,7 +68,7 @@ jobs:
       - name: Download 14-day public candles and run only unseen experiments
         env:
           BALANCED_CODE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python scripts/run_public_backtest.py --days ${{ inputs.days || '14' }} --fee-rate 0.0005
+        run: python scripts/run_public_backtest.py --days ${{ inputs.days || '14' }} --fee-rate 0.0005 --spread-bps 2 --slippage-bps 2 --funding-bps-per-8h 0 --walk-forward-folds 3
       - name: Persist duplicate-run registry and reports
         uses: actions/cache/save@v4
         with:
