@@ -91,7 +91,8 @@ def apply_execution_costs(
             "spread_bps_per_side": spread_bps,
             "slippage_bps_per_side": slippage_bps,
             "funding_bps_per_8h": funding_bps_per_8h,
-            "funding_source": "timestamped_historical_events" if funding_events is not None else "constant_rate_scenario",\n            "funding_event_count": len(funding_events) if funding_events is not None else None,
+            "funding_source": "timestamped_historical_events" if funding_events is not None else "constant_rate_scenario",
+            "funding_event_count": len(funding_events) if funding_events is not None else None,
         },
         "assumptions": list(summary.get("assumptions", [])) + [
             "Additional spread and slippage are modeled adversely on entry and exit.",
