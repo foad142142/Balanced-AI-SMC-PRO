@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Historical Binance Spot replay for the sequence-based SMC detector.
+"""Historical Coinbase Spot replay for the sequence-based SMC detector.
 
 Downloads public 5m OHLCV, builds only fully closed 15m/1h/4h candles,
 replays chronologically, enters at the next 5m open, and evaluates SL/TP
@@ -24,43 +24,50 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from balanced_smc.trader_sequence import analyze_trader_sequence
 
-BASE = "https://api.binance.com/api/v3/klines"
+BASE = "https://api.exchange.coinbase.com/products"
 INTERVAL_MS = 5 * 60 * 1000
 LOOKBACK_BARS = {"M5": 240, "M15": 240, "H1": 160, "H4": 120}
 COST_PER_SIDE = 0.0012  # 10 bps taker fee + 2 bps slippage, each side
 MAX_HOLD_BARS = 288      # 24 hours on M5
 
 
-def fetch_klines(symbol: str, days: int) -> list[dict]:
-    end = int(time.time() * 1000)
-    start = end - days * 24 * 60 * 60 * 1000
+def fetch_klines(product: str, days: int) -> list[dict]:
+    """Fetch Coinbase Exchange public 5m candles in bounded 300-row windows."""
+    end_ms = int(time.time() * 1000)
+    start_ms = end_ms - days * 24 * 60 * 60 * 1000
     rows = []
-    cursor = start
-    while cursor < end:
+    cursor = start_ms
+    window_ms = 300 * INTERVAL_MS
+    while cursor < end_ms:
+        chunk_end = min(cursor + window_ms, end_ms)
         params = urllib.parse.urlencode({
-            "symbol": symbol, "interval": "5m", "startTime": cursor,
-            "endTime": end, "limit": 1000,
+            "granularity": 300,
+            "start": datetime.fromtimestamp(cursor / 1000, timezone.utc).isoformat(),
+            "end": datetime.fromtimestamp(chunk_end / 1000, timezone.utc).isoformat(),
         })
-        req = urllib.request.Request(BASE + "?" + params,
-                                     headers={"User-Agent": "BalancedSMCResearch/1.0"})
+        req = urllib.request.Request(
+            f"{BASE}/{product}/candles?{params}",
+            headers={"User-Agent": "BalancedSMCResearch/1.0",
+                     "Accept": "application/json"},
+        )
         with urllib.request.urlopen(req, timeout=30) as response:
             batch = json.loads(response.read().decode("utf-8"))
-        if not batch:
-            break
+        if not isinstance(batch, list):
+            raise RuntimeError(f"Unexpected Coinbase response for {product}: {batch}")
         for k in batch:
+            # Coinbase candle format: [time, low, high, open, close, volume].
+            open_ms = int(k[0]) * 1000
             rows.append({
-                "open_time": int(k[0]), "open": float(k[1]),
-                "high": float(k[2]), "low": float(k[3]),
+                "open_time": open_ms, "open": float(k[3]),
+                "high": float(k[2]), "low": float(k[1]),
                 "close": float(k[4]), "volume": float(k[5]),
-                "close_time": int(k[6]),
+                "close_time": open_ms + INTERVAL_MS,
             })
-        cursor = int(batch[-1][0]) + INTERVAL_MS
-        if len(batch) < 1000:
-            break
-        time.sleep(0.15)
-    # Exclude the currently forming 5m candle: only closed bars may enter replay.
+        cursor = chunk_end
+        time.sleep(0.12)
     now_ms = int(time.time() * 1000)
-    unique = {r["open_time"]: r for r in rows if r["close_time"] < now_ms}
+    unique = {r["open_time"]: r for r in rows
+              if start_ms <= r["open_time"] and r["close_time"] < now_ms}
     return [unique[k] for k in sorted(unique)]
 
 
@@ -213,7 +220,7 @@ def replay(symbol: str, rows: list[dict]) -> dict:
             trades.append(trade)
             last_trade_exit = min(len(rows)-1, i + trade["bars_held"])
     return {
-        "symbol": symbol, "source": "Binance Spot public klines",
+        "symbol": symbol, "source": "Coinbase Exchange Spot public candles",
         "timeframe": "M5 execution; M15/H1/H4 resampled from closed M5 bars",
         "bars": len(rows),
         "start_utc": datetime.fromtimestamp(rows[0]["open_time"]/1000, timezone.utc).isoformat(),
@@ -231,7 +238,7 @@ def replay(symbol: str, rows: list[dict]) -> dict:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--days", type=int, default=60)
-    parser.add_argument("--symbols", nargs="+", default=["BTCUSDT", "ETHUSDT"])
+    parser.add_argument("--symbols", nargs="+", default=["BTC-USD", "ETH-USD"])
     parser.add_argument("--output", default="sequence_replay_results.json")
     args = parser.parse_args()
     if args.days < 30 or args.days > 180:
