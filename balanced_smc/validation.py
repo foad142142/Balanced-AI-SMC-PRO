@@ -114,6 +114,7 @@ def run_walk_forward(
     spread_bps: float = 2.0,
     slippage_bps: float = 2.0,
     funding_bps_per_8h: float = 0.0,
+    funding_events: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate fixed rules on consecutive future-only test windows.
 
