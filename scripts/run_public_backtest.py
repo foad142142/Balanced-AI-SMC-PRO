@@ -196,11 +196,29 @@ def main() -> None:
     registry_db = Path(args.registry_db)
     manifest_dir = Path(".research/manifests")
     manifest_dir.mkdir(parents=True, exist_ok=True)
-    code_commit = os.environ.get("BALANCED_CODE_COMMIT") or os.environ.get("GITHUB_SHA")
-    if not code_commit:
-        code_commit = subprocess.check_output(
+    git_commit = os.environ.get("BALANCED_CODE_COMMIT") or os.environ.get("GITHUB_SHA")
+    if not git_commit:
+        git_commit = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip()
+    # Version only the files that materially define this research run. A docs,
+    # workflow, or test-only commit must not force identical market tests again.
+    strategy_sources = (
+        "balanced_smc/engine.py",
+        "balanced_smc/backtest.py",
+        "balanced_smc/public_data.py",
+        "scripts/run_public_backtest.py",
+    )
+    source_blobs = [
+        subprocess.check_output(
+            ["git", "rev-parse", f"HEAD:{path}"], cwd=ROOT, text=True
+        ).strip()
+        for path in strategy_sources
+    ]
+    code_commit = "strategy-source-sha256:" + hashlib.sha256(
+        json.dumps(list(zip(strategy_sources, source_blobs)),
+                   separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
@@ -235,6 +253,7 @@ def main() -> None:
                 "engine_version": code_commit,
                 "metadata": {
                     "hypothesis": "The fixed SMC/price-action rules produce positive net expectancy after modeled fees.",
+                    "git_commit": git_commit,
                     "acceptance_criteria": "Evaluate sample size, expectancy, profit factor, drawdown and out-of-sample robustness; insufficient evidence is NOT_EVALUABLE.",
                     "data_sha256": dataset_hash,
                 },
@@ -245,7 +264,7 @@ def main() -> None:
             )
             claim = _registry_command(registry_db, "preflight", str(manifest_path))
             filename = f"{symbol}_{frame}.json"
-            report_path = out / filename
+            report_path = out / f"{symbol}_{frame}_{dataset_hash[:16]}.json"
 
             if claim["decision"] == "REUSE":
                 if not report_path.exists():
@@ -278,7 +297,7 @@ def main() -> None:
                 )
                 _registry_command(
                     registry_db, "finish", str(experiment_id),
-                    "--status", "PASSED", "--result", str(report_path)
+                    "--status", "COMPLETED", "--result", str(report_path)
                 )
                 summary = report["summary"]
                 diagnostics = report["signal_diagnostics"]

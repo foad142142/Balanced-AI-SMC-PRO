@@ -23,19 +23,19 @@ A failed run can be retried only after a documented fix:
 ```bash
 python -m balanced_smc.research_registry preflight research_manifest.json --retry-failed --fix-note "Fixed the documented data parsing defect"
 ```
-Use the returned experiment ID with `finish` exactly once after the run. Record `FAILED`, `REJECTED`, or `NOT_EVALUABLE` honestly; never mark a run PASSED merely because the command completed.
+Use the returned experiment ID with `finish` exactly once after the run. Record `COMPLETED` for a successfully executed experiment regardless of whether its strategy metrics are good; use `FAILED`, `REJECTED`, or `NOT_EVALUABLE` honestly; never mark a run PASSED merely because the command completed.
 
 The registry is local to the machine/workspace where its SQLite database resides. The public-backtest workflows persist it with a branch/PR-scoped Actions cache and serialize the relevant workflow group. Separate machines or workflows with separate caches cannot block one another; keep a single canonical registry for any future parallel research workers. Do not delete the registry to bypass a duplicate decision.
 
 ## Mandatory preflight identity
-The example manifest at `research_manifest.example.json` shows the required fields. The SHA-256 fingerprint is calculated from strategy/code commit, market/symbol/timeframe, data source and dataset identity, date range, parameters, cost assumptions, validation protocol, and engine version. Any material change creates a new experiment; report-format or prompt wording changes do not.
+The example manifest at `research_manifest.example.json` shows the required fields. The SHA-256 fingerprint is calculated from strategy-source fingerprint (only engine, backtest, data adapter and runner code), market/symbol/timeframe, data source and dataset identity, date range, parameters, cost assumptions, validation protocol, and engine version. Any material change creates a new experiment; report-format or prompt wording changes do not.
 
 ## Required journal record
 Every run must retain:
 - experiment ID and fingerprint;
 - created/updated timestamps and status;
 - hypothesis and predeclared acceptance/rejection criteria (include these in manifest metadata);
-- commit SHA, strategy/engine version;
+- Git commit SHA, strategy-source fingerprint and engine version;
 - market/symbol/timeframe, data identity and date range;
 - parameters, costs, and validation protocol;
 - command/workflow ID and artifact/report location;

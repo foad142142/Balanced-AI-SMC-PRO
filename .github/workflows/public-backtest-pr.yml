@@ -26,6 +26,7 @@ on:
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
       - "balanced_smc/engine.py"
+      - "balanced_smc/research_registry.py"
 
 permissions:
   contents: read

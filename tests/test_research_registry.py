@@ -43,7 +43,7 @@ class ResearchRegistryTests(unittest.TestCase):
         code, first = self.run_preflight()
         self.assertEqual(code, 0)
         self.assertEqual(first["decision"], "RUN_NEW")
-        self.assertEqual(finish(self.db, first["experiment_id"], "PASSED",
+        self.assertEqual(finish(self.db, first["experiment_id"], "COMPLETED",
                                 "report.json", None), 0)
         code, second = self.run_preflight()
         self.assertEqual(code, 0)
