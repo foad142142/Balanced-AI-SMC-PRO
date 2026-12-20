@@ -4,7 +4,8 @@
 Downloads public 5m OHLCV, builds only fully closed 15m/1h/4h candles,
 replays chronologically, enters at the next 5m open, and evaluates SL/TP
 with conservative stop-first handling when both are touched in one candle.
-Research only; no orders or credentials.
+Research only; no orders or credentials. The replay uses precomputed closed-bar
+series and evaluates each eligible M5 close without forward candle access.
 """
 from __future__ import annotations
 
