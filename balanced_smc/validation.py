@@ -47,12 +47,20 @@ def apply_execution_costs(
         if "open_time" in candles[trade["entry_time_index"]] and "open_time" in candles[trade["exit_time_index"]]:
             elapsed_ms = max(0, int(candles[trade["exit_time_index"]]["open_time"]) -
                              int(candles[trade["entry_time_index"]]["open_time"]))
-        funding_intervals = elapsed_ms / (8 * 60 * 60 * 1000)
-        # Positive funding: longs pay and shorts receive. Negative funding reverses
-        # the cashflow. This is a constant-rate scenario, not historical funding data.
         funding_sign = 1.0 if trade.get("side", "BUY") == "BUY" else -1.0
-        funding_r = (funding_sign * entry * (funding_bps_per_8h / 10000.0)
-                     * funding_intervals / risk)
+        if funding_events is not None:
+            entry_time = int(candles[trade["entry_time_index"]]["open_time"])
+            exit_time = int(candles[trade["exit_time_index"]]["open_time"])
+            event_rates = [float(event["funding_rate"]) for event in funding_events
+                           if entry_time < int(event["funding_time_ms"]) <= exit_time]
+            if any(not math.isfinite(rate) for rate in event_rates):
+                raise ValueError("Funding event rates must be finite")
+            # LBank capitalRate is a decimal rate (e.g. 0.0001 = 1 bp).
+            funding_r = funding_sign * entry * sum(event_rates) / risk
+        else:
+            funding_intervals = elapsed_ms / (8 * 60 * 60 * 1000)
+            funding_r = (funding_sign * entry * (funding_bps_per_8h / 10000.0)
+                         * funding_intervals / risk)
         trade["pre_execution_cost_r"] = trade["outcome_r"]
         trade["spread_cost_r"] = spread_r
         trade["slippage_cost_r"] = slippage_r
@@ -81,7 +89,7 @@ def apply_execution_costs(
             "fee_rate_per_side": fee_rate_per_side,
             "spread_bps_per_side": spread_bps,
             "slippage_bps_per_side": slippage_bps,
-            "funding_bps_per_8h": funding_bps_per_8h,
+            "funding_bps_per_8h": funding_bps_per_8h,\n            "funding_source": "timestamped_historical_events" if funding_events is not None else "constant_rate_scenario",\n            "funding_event_count": len(funding_events) if funding_events is not None else None,
         },
         "assumptions": list(summary.get("assumptions", [])) + [
             "Additional spread and slippage are modeled adversely on entry and exit.",
