@@ -48,7 +48,8 @@ class PaperBroker:
                          candle: Mapping[str, Any]) -> int | None:
         signal = analysis.get("signal")
         side = "BUY" if signal == "PAPER_BUY" else "SELL" if signal == "PAPER_SELL" else None
-        if side is None or int(analysis.get("score", 0)) < 80:
+        # This demo is backed by Binance Spot only; do not simulate unborrowed short sales.
+        if side != "BUY" or int(analysis.get("score", 0)) < 80:
             return None
         entry, stop = float(analysis["entry"]), float(analysis["stop_loss"])
         target = float(analysis["take_profit_1"])
