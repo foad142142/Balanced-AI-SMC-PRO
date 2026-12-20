@@ -9,6 +9,7 @@ Research only; no orders or credentials.
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import json
 import math
 import time
@@ -169,18 +170,31 @@ def replay(symbol: str, rows: list[dict]) -> dict:
     trades = []
     rejected = defaultdict(int)
     last_trade_exit = -1
-    # Only inspect closed M5 bars; higher timeframes are reconstructed as-of each bar.
+    # Precompute closed higher-timeframe bars once; use as-of indices to avoid
+    # quadratic re-aggregation during chronological replay.
+    end_time = rows[-1]["close_time"]
+    series = {
+        "M5": rows,
+        "M15": aggregate(rows, 15, end_time),
+        "H1": aggregate(rows, 60, end_time),
+        "H4": aggregate(rows, 240, end_time),
+    }
+    close_times = {tf: [r["close_time"] for r in values]
+                   for tf, values in series.items()}
     warmup = 40 * 48  # 40 H4 bars
     for i in range(warmup, len(rows) - 2):
         if i <= last_trade_exit:
             continue
         asof = rows[i]["close_time"]
-        data = {
-            "M5": frame(rows[:i+1], "M5", asof),
-            "M15": frame(rows[:i+1], "M15", asof),
-            "H1": frame(rows[:i+1], "H1", asof),
-            "H4": frame(rows[:i+1], "H4", asof),
-        }
+        data = {}
+        for tf, values in series.items():
+            end = i + 1 if tf == "M5" else bisect_right(close_times[tf], asof)
+            selected = values[max(0, end - LOOKBACK_BARS[tf]):end]
+            data[tf] = [
+                {"open_time": r["close_time"], "open": r["open"],
+                 "high": r["high"], "low": r["low"], "close": r["close"]}
+                for r in selected
+            ]
         result = analyze_trader_sequence(data)
         status = result.get("status", "UNKNOWN")
         if status != "CANDIDATE_PAPER_SIGNAL":
