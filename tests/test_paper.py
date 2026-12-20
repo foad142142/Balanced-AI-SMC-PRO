@@ -23,7 +23,7 @@ class PaperBrokerTests(unittest.TestCase):
         trade_id = self.broker.open_from_signal("BTCUSDT", self.signal(), {"close_time": "t1"})
         self.assertIsNotNone(trade_id)
         self.assertEqual(self.broker.snapshot()["open_positions"], 1)
-        self.assertAlmostEqual(self.broker.snapshot()["cash"], 10_000)
+        self.assertAlmostEqual(self.broker.snapshot()["cash"], 5_000)  # 50 BTC at $100 is reserved from available cash
 
     def test_duplicate_symbol_position_is_rejected(self):
         self.broker.open_from_signal("BTCUSDT", self.signal(), {"close_time": "t1"})
@@ -35,6 +35,8 @@ class PaperBrokerTests(unittest.TestCase):
         self.assertEqual(len(closed), 1)
         self.assertEqual(self.broker.snapshot()["closed_trades"], 1)
         self.assertAlmostEqual(self.broker.snapshot()["net_pnl"], -100)
+        # The reserved $5,000 notional is released; the $100 stop loss remains realized.
+        self.assertAlmostEqual(self.broker.snapshot()["cash"], 9_900)
 
     def test_low_score_or_no_trade_never_opens(self):
         bad = self.signal()
