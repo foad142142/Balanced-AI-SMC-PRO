@@ -1,0 +1,39 @@
+name: Historical trader sequence replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Historical lookback (30-180 days)"
+        required: false
+        default: "60"
+  push:
+    branches:
+      - research/trader-sequence-engine-v1
+    paths:
+      - "balanced_smc/trader_sequence.py"
+      - "scripts/replay_trader_sequence.py"
+      - ".github/workflows/historical-sequence-replay.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download public market data and replay
+        run: |
+          python scripts/replay_trader_sequence.py --days "${{ github.event.inputs.days || '60' }}" --symbols BTCUSDT ETHUSDT --output sequence_replay_results.json
+      - name: Upload replay report
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-sequence-btc-eth-replay
+          path: sequence_replay_results.json
+          if-no-files-found: error
+          retention-days: 30
