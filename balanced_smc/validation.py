@@ -19,6 +19,7 @@ def apply_execution_costs(
     slippage_bps: float = 2.0,
     funding_bps_per_8h: float = 0.0,
     fee_rate_per_side: float = 0.0005,
+    funding_events: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Apply additional adverse round-trip costs to the existing net-R trades.
 
@@ -89,7 +90,8 @@ def apply_execution_costs(
             "fee_rate_per_side": fee_rate_per_side,
             "spread_bps_per_side": spread_bps,
             "slippage_bps_per_side": slippage_bps,
-            "funding_bps_per_8h": funding_bps_per_8h,\n            "funding_source": "timestamped_historical_events" if funding_events is not None else "constant_rate_scenario",\n            "funding_event_count": len(funding_events) if funding_events is not None else None,
+            "funding_bps_per_8h": funding_bps_per_8h,
+            "funding_source": "timestamped_historical_events" if funding_events is not None else "constant_rate_scenario",\n            "funding_event_count": len(funding_events) if funding_events is not None else None,
         },
         "assumptions": list(summary.get("assumptions", [])) + [
             "Additional spread and slippage are modeled adversely on entry and exit.",
