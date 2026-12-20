@@ -61,10 +61,13 @@ class PaperBroker:
         fill = entry * (1 + self.slippage_rate if side == "BUY" else 1 - self.slippage_rate)
         risk_per_unit = abs(fill - stop)
         equity = self._cash()
-        qty = equity * self.risk_fraction / risk_per_unit
+        # Risk-based sizing is capped by available spot cash; this prototype does not use leverage.
+        risk_sized_qty = equity * self.risk_fraction / risk_per_unit
+        cash_limited_qty = equity / (fill * (1 + self.fee_rate))
+        qty = min(risk_sized_qty, cash_limited_qty)
         notional = qty * fill
         fee = notional * self.fee_rate
-        if notional + fee > equity:
+        if qty <= 0 or notional + fee > equity:
             return None
         self.db.execute("UPDATE account SET cash=cash-? WHERE id=1", (fee,))
         cur = self.db.execute(
