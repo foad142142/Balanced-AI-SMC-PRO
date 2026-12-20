@@ -115,7 +115,7 @@ def _m15_setup(rows: list[dict[str, float]], direction: str) -> dict[str, Any] |
             for confirm_i in range(sweep_i + 1, len(rows)):
                 confirm = rows[confirm_i]
                 internal = _latest_before(swings, "HIGH", confirm_i)
-                if internal is None or confirm["close"] <= internal.price:
+                if internal is None or internal.index <= sweep_i or confirm["close"] <= internal.price:
                     continue
                 body = abs(confirm["close"] - confirm["open"])
                 if confirm["close"] <= confirm["open"] or body < 0.8 * atr:
@@ -141,7 +141,7 @@ def _m15_setup(rows: list[dict[str, float]], direction: str) -> dict[str, Any] |
             for confirm_i in range(sweep_i + 1, len(rows)):
                 confirm = rows[confirm_i]
                 internal = _latest_before(swings, "LOW", confirm_i)
-                if internal is None or confirm["close"] >= internal.price:
+                if internal is None or internal.index <= sweep_i or confirm["close"] >= internal.price:
                     continue
                 body = abs(confirm["close"] - confirm["open"])
                 if confirm["close"] >= confirm["open"] or body < 0.8 * atr:
@@ -169,16 +169,19 @@ def _m5_trigger(rows: list[dict[str, float]], direction: str,
         return None
     swings = _swings(rows)
     last = rows[-1]
+    if after_time is not None:
+        swings = [s for s in swings
+                  if rows[s.index].get("open_time", -math.inf) > after_time]
     if direction == "BUY":
         level = _latest_before(swings, "HIGH", len(rows)-1)
         if level and last["close"] > level.price and last["close"] > last["open"]:
             return {"level": level.price, "close": last["close"],
-                    "evidence": "M5 closed above confirmed swing high after M15 confirmation"}
+                    "evidence": "M5 closed above a swing formed after M15 confirmation"}
     else:
         level = _latest_before(swings, "LOW", len(rows)-1)
         if level and last["close"] < level.price and last["close"] < last["open"]:
             return {"level": level.price, "close": last["close"],
-                    "evidence": "M5 closed below confirmed swing low after M15 confirmation"}
+                    "evidence": "M5 closed below a swing formed after M15 confirmation"}
     return None
 
 
