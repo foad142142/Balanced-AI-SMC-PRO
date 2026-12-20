@@ -136,10 +136,13 @@ def run_walk_forward(
         window = list(candles[window_start:test_end])
         report = run_backtest(window, timeframe=timeframe, minimum_score=minimum_score,
                               warmup=warmup, target_r=target_r, fee_rate=fee_rate)
+        # Events use absolute UTC timestamps, so the same event list can be
+        # filtered against each fold's absolute entry/exit candle timestamps.
         apply_execution_costs(report, window, spread_bps=spread_bps,
                               slippage_bps=slippage_bps,
                               funding_bps_per_8h=funding_bps_per_8h,
-                              fee_rate_per_side=fee_rate)
+                              fee_rate_per_side=fee_rate,
+                              funding_events=funding_events)
         results.append({
             "fold": fold + 1,
             "test_start_index": test_start,
