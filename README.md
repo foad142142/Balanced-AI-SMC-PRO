@@ -1,14 +1,10 @@
 # Balanced AI-SMC PRO
 
-Multi-timeframe SMC / Price Action analysis prototype.
+Multi-timeframe SMC / Price Action research prototype.
 
-## Current implementation
-- Deterministic OHLC candle validation and ATR calculation.
-- Confirmed swing structure break (BOS), three-candle FVG, and liquidity sweep/reclaim checks.
-- Evidence score with a default minimum threshold of 80/100.
-- Paper-signal output only: entry, illustrative stop and 1R/2R targets.
-- Multi-timeframe analysis for supplied M5/M15/H1/H4 candle sets.
-- Unit tests for validation and no-trade behavior.
+## Engines
+- `balanced_smc.engine`: original score-based detector retained for comparison.
+- `balanced_smc.trader_sequence`: separate fail-closed sequence validator. Requires H4/H1 structure agreement, a chronological M15 sweep -> displacement/MSS -> FVG sequence, premium/discount location, and a later closed M5 structure trigger. It does not use an additive score to manufacture a signal.
 
 ## Run tests
 ```bash
@@ -16,4 +12,6 @@ python -m unittest discover -s tests -v
 ```
 
 ## Safety and limitations
-This is an initial deterministic research engine, not a trained AI model, not a profitable strategy claim, and not connected to a broker or exchange. It never places orders. Feed it closed OHLC candles with newest candle last. A score is a heuristic evidence score, not a probability of winning. Backtesting with fees, slippage, out-of-sample validation, news/session filters, and paper-trading are required before considering any live integration. Signals below 80 are rejected by default.
+Research only. Neither engine is a trained AI model or a proven profitable strategy; neither places orders or connects to a broker/exchange. Supply CLOSED OHLC candles oldest first. If timestamps are supplied, they must be strictly increasing; the sequence validator requires M5 timestamps to prove its trigger follows the M15 confirmation. Missing timeframes, conflicting H4/H1 bias, incomplete setup sequence, or missing trigger result in no trade.
+
+The new detector is a first rule-based implementation, not a complete institutional SMC model. Its dealing-range target is only a swing-range proxy; explicit previous-day/week and session liquidity pools, news/session filters, fees, spread, slippage, execution simulation, replay labels, and out-of-sample testing remain unimplemented. A candidate paper signal is not evidence of positive expectancy. Do not connect it to live execution.
