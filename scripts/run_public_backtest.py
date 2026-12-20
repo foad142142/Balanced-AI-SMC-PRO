@@ -5,8 +5,11 @@ Invoked by the public-backtest GitHub Actions workflow.
 """
 from __future__ import annotations
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,33 +158,141 @@ def diagnose_signals(candles: list[dict], timeframe: str, warmup: int = 35) -> d
     }
 
 
+def _registry_command(db: Path, *args: str) -> dict:
+    command = [sys.executable, "-m", "balanced_smc.research_registry",
+               "--db", str(db), *args]
+    completed = subprocess.run(command, cwd=ROOT, text=True,
+                               capture_output=True, check=False)
+    output = completed.stdout.strip().splitlines()
+    if not output:
+        raise RuntimeError("Research registry returned no decision: " + completed.stderr)
+    try:
+        decision = json.loads(output[-1])
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Research registry returned invalid output: " + completed.stdout) from exc
+    if completed.returncode != 0:
+        raise RuntimeError(f"Research registry blocked this run: {decision}")
+    return decision
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=1000, help="closed candles per market/timeframe (35-1000)")
-    parser.add_argument("--fee-rate", type=float, default=0.0005, help="fee per side; default 5 bps")
-    parser.add_argument("--output", default="reports/public_backtests", help="output directory")
+    parser.add_argument("--limit", type=int, default=1000,
+                        help="closed candles per market/timeframe (35-1000)")
+    parser.add_argument("--fee-rate", type=float, default=0.0005,
+                        help="fee per side; default 5 bps")
+    parser.add_argument("--output", default="reports/public_backtests",
+                        help="output directory")
+    parser.add_argument("--registry-db", default=".research/research_runs.sqlite3",
+                        help="persistent duplicate-run registry database")
     args = parser.parse_args()
+    if not 35 <= args.limit <= 1000:
+        parser.error("--limit must be between 35 and 1000 (Binance public endpoint limit)")
+    if args.fee_rate < 0 or args.fee_rate >= 0.1:
+        parser.error("--fee-rate must be in [0, 0.1)")
+
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
+    registry_db = Path(args.registry_db)
+    manifest_dir = Path(".research/manifests")
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    code_commit = os.environ.get("BALANCED_CODE_COMMIT") or os.environ.get("GITHUB_SHA")
+    if not code_commit:
+        code_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
             candles = fetch_klines(symbol, interval, args.limit)
-            report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
-            report["market"] = symbol
-            report["data_source"] = "Binance Spot public market-data endpoint"
-            report["candle_count"] = len(candles)
-            report["first_open_time_ms"] = candles[0]["open_time"]
-            report["last_open_time_ms"] = candles[-1]["open_time"]
-            report["signal_diagnostics"] = diagnose_signals(candles, frame)
+            dataset_bytes = json.dumps(
+                candles, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+            dataset_hash = hashlib.sha256(dataset_bytes).hexdigest()
+            manifest = {
+                "strategy": "balanced_smc_v1",
+                "code_commit": code_commit,
+                "market": "crypto_spot",
+                "symbol": symbol,
+                "timeframe": frame,
+                "data_source": "binance_spot_public_klines",
+                "dataset_id": "sha256:" + dataset_hash,
+                "date_start": str(candles[0]["open_time"]),
+                "date_end": str(candles[-1]["open_time"]),
+                "parameters": {
+                    "minimum_score": 80,
+                    "warmup": 35,
+                    "target_r": 2.0,
+                    "candle_limit": args.limit,
+                },
+                "costs": {
+                    "fee_rate_per_side": args.fee_rate,
+                    "slippage_bps": 0,
+                    "spread_bps": 0,
+                    "funding_bps": 0,
+                },
+                "protocol": "closed_candle_next_open_stop_first_v1",
+                "engine_version": code_commit,
+                "metadata": {
+                    "hypothesis": "The fixed SMC/price-action rules produce positive net expectancy after modeled fees.",
+                    "acceptance_criteria": "Evaluate sample size, expectancy, profit factor, drawdown and out-of-sample robustness; insufficient evidence is NOT_EVALUABLE.",
+                    "data_sha256": dataset_hash,
+                },
+            }
+            manifest_path = manifest_dir / f"{symbol}_{frame}_{dataset_hash[:16]}.json"
+            manifest_path.write_text(
+                json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+            )
+            claim = _registry_command(registry_db, "preflight", str(manifest_path))
             filename = f"{symbol}_{frame}.json"
-            (out / filename).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-            d = report["signal_diagnostics"]
-            print(f"{symbol} {frame}: {len(candles)} candles, "
-                  f"{report['summary']['trade_count']} trades, "
-                  f"net R={report['summary']['net_r']:.3f}, "
-                  f"PF={report['summary']['profit_factor']}, "
-                  f"max score={d['max_score']}, score>=80={d['setups_at_score_80_plus']}")
+            report_path = out / filename
 
+            if claim["decision"] == "REUSE":
+                if not report_path.exists():
+                    raise RuntimeError(
+                        f"Registry says REUSE for {symbol} {frame}, but cached report "
+                        f"is missing. Refusing to rerun duplicate work."
+                    )
+                print(f"{symbol} {frame}: REUSE experiment "
+                      f"#{claim['experiment_id']} (no backtest rerun)")
+                continue
+            if claim["decision"] != "RUN_NEW":
+                raise RuntimeError(f"Unexpected registry decision: {claim}")
+
+            experiment_id = claim["experiment_id"]
+            try:
+                report = run_backtest(
+                    candles, timeframe=frame, fee_rate=args.fee_rate
+                )
+                report["market"] = symbol
+                report["data_source"] = "Binance Spot public market-data endpoint"
+                report["candle_count"] = len(candles)
+                report["first_open_time_ms"] = candles[0]["open_time"]
+                report["last_open_time_ms"] = candles[-1]["open_time"]
+                report["dataset_sha256"] = dataset_hash
+                report["experiment_id"] = experiment_id
+                report["experiment_fingerprint"] = claim["fingerprint"]
+                report["signal_diagnostics"] = diagnose_signals(candles, frame)
+                report_path.write_text(
+                    json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+                )
+                _registry_command(
+                    registry_db, "finish", str(experiment_id),
+                    "--status", "PASSED", "--result", str(report_path)
+                )
+                summary = report["summary"]
+                diagnostics = report["signal_diagnostics"]
+                print(f"{symbol} {frame}: NEW experiment #{experiment_id}, "
+                      f"{len(candles)} candles, {summary['trade_count']} trades, "
+                      f"net R={summary['net_r']:.3f}, PF={summary['profit_factor']}, "
+                      f"max score={diagnostics['max_score']}, "
+                      f"score>=80={diagnostics['setups_at_score_80_plus']}")
+            except Exception as exc:
+                _registry_command(
+                    registry_db, "finish", str(experiment_id),
+                    "--status", "FAILED", "--failure-note", str(exc)
+                )
+                raise
 
 if __name__ == "__main__":
     main()

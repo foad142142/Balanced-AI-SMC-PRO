@@ -17,6 +17,7 @@ on:
       - "balanced_smc/engine.py"
       - "tests/test_public_data.py"
       - ".github/workflows/public-backtest-pr.yml"
+      - "balanced_smc/research_registry.py"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -47,8 +48,26 @@ jobs:
           python-version: "3.11"
       - name: Install runtime dependency
         run: python -m pip install "requests>=2.31,<3"
-      - name: Download public candles and run research backtests
-        run: python scripts/run_public_backtest.py --limit 5000 --fee-rate 0.0005
+      - name: Restore duplicate-run registry and prior reports
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .research
+            reports/public_backtests
+          key: research-registry-pr-${{ github.event.pull_request.number || github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            research-registry-pr-${{ github.event.pull_request.number || github.ref_name }}-
+      - name: Download public candles and run only unseen research experiments
+        env:
+          BALANCED_CODE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/run_public_backtest.py --limit 1000 --fee-rate 0.0005
+      - name: Persist duplicate-run registry and reports
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .research
+            reports/public_backtests
+          key: research-registry-pr-${{ github.event.pull_request.number || github.ref_name }}-${{ github.run_id }}
       - name: Save reports
         uses: actions/upload-artifact@v4
         with:

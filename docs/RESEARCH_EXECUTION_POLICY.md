@@ -4,7 +4,7 @@
 Prevent repeated experiments, preserve Floot/build/test resources, and make every reported result traceable. This policy applies to strategy research, backtests, paper-trading validation, and project-level test runs.
 
 ## Executable duplicate guard
-Use the persistent SQLite registry before starting any research/backtest job:
+The public backtest runner now performs this preflight automatically for every market/timeframe using the persistent SQLite registry. GitHub Actions restores and saves the registry and report cache between runs. For manual research jobs, use:
 
 ```bash
 python -m balanced_smc.research_registry preflight research_manifest.json
@@ -25,7 +25,7 @@ python -m balanced_smc.research_registry preflight research_manifest.json --retr
 ```
 Use the returned experiment ID with `finish` exactly once after the run. Record `FAILED`, `REJECTED`, or `NOT_EVALUABLE` honestly; never mark a run PASSED merely because the command completed.
 
-The registry is local to the machine/workspace where its SQLite database resides. Share or persist that database with the workflow if multiple workers must coordinate; separate database copies cannot block each other. Do not delete the registry to bypass a duplicate decision.
+The registry is local to the machine/workspace where its SQLite database resides. The public-backtest workflows persist it with a branch/PR-scoped Actions cache and serialize the relevant workflow group. Separate machines or workflows with separate caches cannot block one another; keep a single canonical registry for any future parallel research workers. Do not delete the registry to bypass a duplicate decision.
 
 ## Mandatory preflight identity
 The example manifest at `research_manifest.example.json` shows the required fields. The SHA-256 fingerprint is calculated from strategy/code commit, market/symbol/timeframe, data source and dataset identity, date range, parameters, cost assumptions, validation protocol, and engine version. Any material change creates a new experiment; report-format or prompt wording changes do not.
