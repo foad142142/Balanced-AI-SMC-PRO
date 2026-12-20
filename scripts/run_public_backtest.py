@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
 from balanced_smc.backtest import run_backtest
 from balanced_smc.engine import analyze
 from balanced_smc.public_data import fetch_klines_range
+from balanced_smc.validation import apply_execution_costs, run_walk_forward
 
 FRAMES = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h"}
 
@@ -84,6 +85,10 @@ def main() -> None:
                         help="same UTC calendar window for every symbol/timeframe (1-90)")
     parser.add_argument("--fee-rate", type=float, default=0.0005,
                         help="fee per side; default 5 bps")
+    parser.add_argument("--spread-bps", type=float, default=2.0, help="modeled spread per side in basis points")
+    parser.add_argument("--slippage-bps", type=float, default=2.0, help="modeled slippage per side in basis points")
+    parser.add_argument("--funding-bps-per-8h", type=float, default=0.0, help="funding charge per 8h; default 0 for spot")
+    parser.add_argument("--walk-forward-folds", type=int, default=3, help="chronological holdout folds (2-10)")
     parser.add_argument("--output", default="reports/public_backtests",
                         help="output directory")
     parser.add_argument("--registry-db", default=".research/research_runs.sqlite3",
@@ -93,6 +98,10 @@ def main() -> None:
         parser.error("--days must be between 1 and 90")
     if args.fee_rate < 0 or args.fee_rate >= 0.1:
         parser.error("--fee-rate must be in [0, 0.1)")
+    if min(args.spread_bps, args.slippage_bps, args.funding_bps_per_8h) < 0:
+        parser.error("execution cost assumptions must be non-negative")
+    if not 2 <= args.walk_forward_folds <= 10:
+        parser.error("--walk-forward-folds must be between 2 and 10")
 
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
@@ -104,7 +113,7 @@ def main() -> None:
         git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     strategy_sources = (
         "balanced_smc/engine.py", "balanced_smc/backtest.py",
-        "balanced_smc/public_data.py", "scripts/run_public_backtest.py",
+        "balanced_smc/public_data.py", "balanced_smc/validation.py", "scripts/run_public_backtest.py",
     )
     source_blobs = [subprocess.check_output(
         ["git", "rev-parse", f"HEAD:{path}"], cwd=ROOT, text=True
@@ -132,9 +141,9 @@ def main() -> None:
                 "date_end": str(candles[-1]["open_time"]),
                 "parameters": {"minimum_score": 80, "warmup": 35, "target_r": 2.0,
                                "window_days": args.days},
-                "costs": {"fee_rate_per_side": args.fee_rate, "slippage_bps": 0,
-                          "spread_bps": 0, "funding_bps": 0},
-                "protocol": "closed_candle_next_open_stop_first_v1",
+                "costs": {"fee_rate_per_side": args.fee_rate, "slippage_bps_per_side": args.slippage_bps,
+                          "spread_bps_per_side": args.spread_bps, "funding_bps_per_8h": args.funding_bps_per_8h},
+                "protocol": "closed_candle_next_open_stop_first_costed_walk_forward_v1",
                 "engine_version": code_commit,
                 "metadata": {
                     "hypothesis": "The fixed SMC/price-action rules produce positive net expectancy after modeled fees.",
@@ -157,6 +166,13 @@ def main() -> None:
             experiment_id = claim["experiment_id"]
             try:
                 report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
+                report = apply_execution_costs(report, candles, spread_bps=args.spread_bps,
+                    slippage_bps=args.slippage_bps, funding_bps_per_8h=args.funding_bps_per_8h,
+                    fee_rate_per_side=args.fee_rate)
+                report["walk_forward"] = run_walk_forward(candles, timeframe=frame,
+                    folds=args.walk_forward_folds, fee_rate=args.fee_rate,
+                    spread_bps=args.spread_bps, slippage_bps=args.slippage_bps,
+                    funding_bps_per_8h=args.funding_bps_per_8h)
                 report["market"] = symbol
                 report["data_source"] = "Binance Spot public market-data endpoint"
                 report["candle_count"] = len(candles)
