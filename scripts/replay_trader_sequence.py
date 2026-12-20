@@ -55,7 +55,9 @@ def fetch_klines(symbol: str, days: int) -> list[dict]:
         if len(batch) < 1000:
             break
         time.sleep(0.15)
-    unique = {r["open_time"]: r for r in rows}
+    # Exclude the currently forming 5m candle: only closed bars may enter replay.
+    now_ms = int(time.time() * 1000)
+    unique = {r["open_time"]: r for r in rows if r["close_time"] < now_ms}
     return [unique[k] for k in sorted(unique)]
 
 
