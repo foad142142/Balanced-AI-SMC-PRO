@@ -69,7 +69,8 @@ class PaperBroker:
         fee = notional * self.fee_rate
         if qty <= 0 or notional + fee > equity:
             return None
-        self.db.execute("UPDATE account SET cash=cash-? WHERE id=1", (fee,))
+        # Reserve the full simulated notional plus entry fee; no real funds are involved.
+        self.db.execute("UPDATE account SET cash=cash-? WHERE id=1", (notional + fee,))
         cur = self.db.execute(
             "INSERT INTO trades(symbol,timeframe,side,status,opened_at,entry,stop,target,quantity,"
             "entry_fee,score,reasons) VALUES(?,?,?,'OPEN',?,?,?,?,?,?,?,?)",
@@ -98,7 +99,9 @@ class PaperBroker:
                 continue
             fee = exit_price * trade["quantity"] * self.fee_rate
             net = gross - trade["entry_fee"] - fee
-            self.db.execute("UPDATE account SET cash=cash+? WHERE id=1", (gross - fee,))
+            # Release reserved entry notional and add gross P&L less exit fee.
+            released_cash = trade["entry"] * trade["quantity"] + gross - fee
+            self.db.execute("UPDATE account SET cash=cash+? WHERE id=1", (released_cash,))
             self.db.execute("UPDATE trades SET status='CLOSED',closed_at=?,exit_price=?,exit_fee=?,"
                             "pnl=?,exit_reason=? WHERE id=?",
                             (str(candle.get("close_time", candle.get("open_time", ""))),
