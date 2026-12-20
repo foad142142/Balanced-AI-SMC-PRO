@@ -1,7 +1,7 @@
 import unittest
 
 from balanced_smc.trader_sequence import (
-    _validate, _bias, analyze_trader_sequence,
+    _validate, _bias, _m5_trigger, analyze_trader_sequence,
 )
 
 
@@ -48,6 +48,20 @@ class TraderSequenceTests(unittest.TestCase):
         result = analyze_trader_sequence(data)
         self.assertEqual(result["status"], "NO_TRADE")
         self.assertIn("H4/H1", result["reason"])
+
+
+    def test_m5_trigger_requires_a_swing_formed_after_m15_confirmation(self):
+        rows = []
+        for i in range(45):
+            rows.append({"open": 100.0, "high": 101.0, "low": 99.0,
+                         "close": 100.2, "open_time": float(i * 300000)})
+        # Confirmed pivot high at index 40 (two right-hand candles exist).
+        rows[40] = {"open": 100.0, "high": 105.0, "low": 99.0,
+                    "close": 101.0, "open_time": float(40 * 300000)}
+        rows[44] = {"open": 102.0, "high": 107.0, "low": 101.0,
+                    "close": 106.0, "open_time": float(44 * 300000)}
+        self.assertIsNotNone(_m5_trigger(rows, "BUY", float(39 * 300000)))
+        self.assertIsNone(_m5_trigger(rows, "BUY", float(40 * 300000)))
 
     def test_no_m5_trigger_without_timeframe_alignment(self):
         # H4/H1/M15 flat data must never be promoted into a paper signal.
