@@ -3,38 +3,47 @@
 ## Purpose
 Prevent repeated experiments, preserve Floot/build/test resources, and make every reported result traceable. This policy applies to strategy research, backtests, paper-trading validation, and project-level test runs.
 
-## Mandatory preflight
-Before starting any run:
-1. Search the existing experiment journal and prior run artifacts.
-2. Build a canonical run fingerprint from:
-   - strategy name and immutable strategy/code version (commit SHA);
-   - market, symbol, timeframe, and data source;
-   - exact dataset identity (provider snapshot/version and SHA-256 of the normalized input file);
-   - date range and candle/session rules;
-   - parameters and signal threshold;
-   - fee, spread, slippage, funding/borrow assumptions;
-   - backtest engine version and validation protocol.
-3. If the fingerprint already has a completed result, reuse that result and its artifact. Do not rerun.
-4. If an identical run is currently running, wait for/reuse its result. Do not start a parallel duplicate.
-5. Run only when the fingerprint is new, a relevant input changed, or the previous run failed and the failure has a documented fix.
+## Executable duplicate guard
+Use the persistent SQLite registry before starting any research/backtest job:
 
-## What counts as a new experiment
-A run is new only if at least one material input above changes. A changed note, prompt wording, report format, or repeated request is not a new experiment. Changing strategy logic, data snapshot, market/timeframe, cost assumptions, or validation protocol is material and must create a new fingerprint.
+```bash
+python -m balanced_smc.research_registry preflight research_manifest.json
+# Run the experiment only when the decision is RUN_NEW.
+python -m balanced_smc.research_registry finish 1 --status PASSED --result results/experiment-1.json
+```
+
+The preflight command prints one JSON decision:
+- `RUN_NEW`: this fingerprint has not been run; it is now atomically reserved as RUNNING.
+- `REUSE`: a completed result already exists; use its recorded result path and do not rerun.
+- `BLOCK_DUPLICATE_RUNNING`: an identical run is already reserved; do not launch another.
+- `BLOCK_FAILED_RETRY`: a previous identical run failed; diagnose it before retrying.
+- Exit code 3/4 blocks duplicate or unapproved failed retries. Exit code 0 is not a claim that the experiment passed; it only means the preflight decision was emitted.
+
+A failed run can be retried only after a documented fix:
+```bash
+python -m balanced_smc.research_registry preflight research_manifest.json --retry-failed --fix-note "Fixed the documented data parsing defect"
+```
+Use the returned experiment ID with `finish` exactly once after the run. Record `FAILED`, `REJECTED`, or `NOT_EVALUABLE` honestly; never mark a run PASSED merely because the command completed.
+
+The registry is local to the machine/workspace where its SQLite database resides. Share or persist that database with the workflow if multiple workers must coordinate; separate database copies cannot block each other. Do not delete the registry to bypass a duplicate decision.
+
+## Mandatory preflight identity
+The example manifest at `research_manifest.example.json` shows the required fields. The SHA-256 fingerprint is calculated from strategy/code commit, market/symbol/timeframe, data source and dataset identity, date range, parameters, cost assumptions, validation protocol, and engine version. Any material change creates a new experiment; report-format or prompt wording changes do not.
 
 ## Required journal record
-Every run must record:
-- experiment_id and fingerprint (SHA-256);
-- created_at, status (PLANNED/RUNNING/PASSED/FAILED/REJECTED);
-- hypothesis and predeclared acceptance/rejection criteria;
-- commit SHA, strategy version, engine version;
+Every run must retain:
+- experiment ID and fingerprint;
+- created/updated timestamps and status;
+- hypothesis and predeclared acceptance/rejection criteria (include these in manifest metadata);
+- commit SHA, strategy/engine version;
 - market/symbol/timeframe, data identity and date range;
 - parameters, costs, and validation protocol;
-- run command/workflow ID and artifact/report location;
+- command/workflow ID and artifact/report location;
 - key metrics, failure reason, reviewer decision, and next action.
 
 Append new records; never overwrite or silently discard rejected/failed trials. Mark superseded records and link the replacement experiment.
 
-## Test execution policy
+## Test and resource policy
 - Do not rerun the full suite for a documentation-only change.
 - For a code change, run the smallest relevant test set once, then the full suite only when shared/core behavior or integration boundaries changed.
 - Reuse successful CI results for the exact same commit SHA and workflow configuration.
@@ -42,7 +51,7 @@ Append new records; never overwrite or silently discard rejected/failed trials. 
 - A failed run may be retried only after identifying a cause or recording a justified infrastructure retry.
 - Never spend Floot build/test credits on repeated unchanged runs. Check prior logs/artifacts first and obtain approval before any action likely to incur cost.
 
-## Decision gates for trading research
+## Trading research decision gates
 A high score alone never authorizes deployment. Report sample size, expectancy/profit factor, drawdown, out-of-sample and walk-forward performance, parameter stability, and realistic execution costs. Keep holdout data sealed until the protocol is fixed. Reject or mark NOT_EVALUABLE when evidence is insufficient. Paper validation and independent review are required before any live-capital decision.
 
 ## Default operating rule
