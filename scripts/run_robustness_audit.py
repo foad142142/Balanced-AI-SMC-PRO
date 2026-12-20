@@ -24,22 +24,22 @@ def main() -> None:
     parser.add_argument("--stress-slippage-bps", type=float, default=10.0)
     parser.add_argument("--min-trades", type=int, default=30)
     parser.add_argument("--min-positive-folds", type=int, default=3)
+    parser.add_argument("--max-drawdown-r", type=float, default=10.0)
     parser.add_argument("--output", default="reports/robustness_audit")
     args = parser.parse_args()
     if args.folds < 3 or args.limit < args.folds * 200:
         parser.error("--folds must be >=3 and --limit must provide at least 200 candles per fold")
     if args.stress_slippage_bps < args.base_slippage_bps:
         parser.error("stress slippage must be >= base slippage")
+    if args.max_drawdown_r <= 0:
+        parser.error("--max-drawdown-r must be positive")
 
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
-    reports = []
     for symbol in ("BTCUSDT", "ETHUSDT", "SOLUSDT"):
         candles = fetch_klines_history(symbol, "15m", args.limit)
         fold_size = len(candles) // args.folds
-        per_strategy = {
-            name: {"base": [], "stress": []} for name in STRATEGIES
-        }
+        per_strategy = {name: {"base": [], "stress": []} for name in STRATEGIES}
         fold_ranges = []
         for fold_index in range(args.folds):
             start = fold_index * fold_size
@@ -69,6 +69,7 @@ def main() -> None:
             audit = audit_candidate(
                 scenarios, min_trades=args.min_trades,
                 min_positive_folds=args.min_positive_folds,
+                max_drawdown_r=args.max_drawdown_r,
             )
             candidates.append({"strategy": name, **audit})
         candidates.sort(
@@ -94,30 +95,32 @@ def main() -> None:
             },
             "minimum_trade_count": args.min_trades,
             "minimum_positive_folds": args.min_positive_folds,
+            "maximum_drawdown_r": args.max_drawdown_r,
             "eligible_candidates": [x["strategy"] for x in candidates if x["eligible"]],
             "results": candidates,
             "limitations": [
                 "Research-only; no live orders or production strategy changes.",
-                "Five chronological folds are independent evaluation windows, not a trained model.",
+                "Five chronological folds are evaluation windows, not a trained model.",
                 "Each fold starts flat and excludes its first 60 candles as indicator warmup.",
                 "OHLC approximation; spread dynamics, market impact, partial fills and funding are excluded.",
                 "Binance Spot only; no LBank Futures or Forex validation.",
+                "Drawdown ceiling is a configurable research promotion guard, not a live risk limit.",
             ],
         }
         path = output / f"{symbol}_M15_ROBUSTNESS.json"
         path.write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-        reports.append(report)
         print(f"\n{symbol} M15 walk-forward audit")
         for item in candidates:
             base = item["base"]["aggregate"]
             stress = item["stress"]["aggregate"]
+            checks = item["eligibility_checks"]
             print(
                 f"{item['strategy']}: trades={base['trade_count']} "
                 f"base net={base['net_r']:.2f}R PF={base['profit_factor']} "
-                f"positive folds={item['base']['positive_folds']}/{args.folds}; "
+                f"DD={base['max_drawdown_r']:.2f}R folds={item['base']['positive_folds']}/{args.folds}; "
                 f"stress net={stress['net_r']:.2f}R PF={stress['profit_factor']} "
-                f"positive folds={item['stress']['positive_folds']}/{args.folds}; "
-                f"eligible={item['eligible']}"
+                f"DD={stress['max_drawdown_r']:.2f}R folds={item['stress']['positive_folds']}/{args.folds}; "
+                f"eligible={item['eligible']} checks={checks}"
             )
         if not report["eligible_candidates"]:
             print("NO ROBUST CANDIDATE: keep paper-only; do not promote a strategy.")

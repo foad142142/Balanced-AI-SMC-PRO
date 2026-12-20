@@ -41,6 +41,27 @@ class RobustnessTests(unittest.TestCase):
         result = audit_candidate(folds, min_trades=30, min_positive_folds=2)
         self.assertFalse(result["eligible"])
 
+    def test_rejects_high_drawdown_even_when_net_and_pf_are_positive(self):
+        base = [[trade("BUY", 5.0), trade("BUY", -11.0), trade("BUY", 10.0)],
+                [trade("BUY", 1.0)], [trade("BUY", 1.0)]]
+        stress = [[trade("BUY", 4.5), trade("BUY", -10.5), trade("BUY", 9.5)],
+                  [trade("BUY", 0.9)], [trade("BUY", 0.9)]]
+        result = audit_candidate(
+            {"base": base, "stress": stress},
+            min_trades=5, min_positive_folds=3, max_drawdown_r=10.0,
+        )
+        self.assertFalse(result["eligible"])
+        self.assertFalse(result["eligibility_checks"]["base_drawdown_within_limit"])
+
+    def test_rejects_insufficient_stress_trade_count(self):
+        folds = {
+            "base": [[trade("BUY", 1.0)] for _ in range(3)],
+            "stress": [[trade("BUY", 1.0)], [], []],
+        }
+        result = audit_candidate(folds, min_trades=3, min_positive_folds=1)
+        self.assertFalse(result["eligible"])
+        self.assertFalse(result["eligibility_checks"]["stress_minimum_trades"])
+
     def test_requires_both_scenarios(self):
         with self.assertRaises(ValueError):
             audit_candidate({"base": []})

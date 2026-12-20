@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - research/walk-forward-robustness
     paths:
       - "balanced_smc/robustness.py"
       - "balanced_smc/strategy_benchmark.py"
@@ -19,6 +20,7 @@ on:
   push:
     branches:
       - research/walk-forward-robustness
+      - research/robustness-gates-v2
     paths:
       - "balanced_smc/robustness.py"
       - "balanced_smc/strategy_benchmark.py"
