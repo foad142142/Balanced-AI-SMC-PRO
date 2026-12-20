@@ -27,10 +27,11 @@ def apply_execution_costs(
     """
     for name, value in (("spread_bps", spread_bps),
                         ("slippage_bps", slippage_bps),
-                        ("funding_bps_per_8h", funding_bps_per_8h),
                         ("fee_rate_per_side", fee_rate_per_side)):
         if not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative")
+    if not math.isfinite(float(funding_bps_per_8h)):
+        raise ValueError("funding_bps_per_8h must be finite; negative rates are valid funding credits")
     trades = report.get("trades", [])
     for trade in trades:
         entry, exit_price = float(trade["entry"]), float(trade["exit"])
@@ -47,7 +48,11 @@ def apply_execution_costs(
             elapsed_ms = max(0, int(candles[trade["exit_time_index"]]["open_time"]) -
                              int(candles[trade["entry_time_index"]]["open_time"]))
         funding_intervals = elapsed_ms / (8 * 60 * 60 * 1000)
-        funding_r = entry * (funding_bps_per_8h / 10000.0) * funding_intervals / risk
+        # Positive funding: longs pay and shorts receive. Negative funding reverses
+        # the cashflow. This is a constant-rate scenario, not historical funding data.
+        funding_sign = 1.0 if trade.get("side", "BUY") == "BUY" else -1.0
+        funding_r = (funding_sign * entry * (funding_bps_per_8h / 10000.0)
+                     * funding_intervals / risk)
         trade["pre_execution_cost_r"] = trade["outcome_r"]
         trade["spread_cost_r"] = spread_r
         trade["slippage_cost_r"] = slippage_r
