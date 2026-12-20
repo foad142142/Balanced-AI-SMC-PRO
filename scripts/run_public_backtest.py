@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -87,7 +88,7 @@ def main() -> None:
                         help="fee per side; default 5 bps")
     parser.add_argument("--spread-bps", type=float, default=2.0, help="modeled spread per side in basis points")
     parser.add_argument("--slippage-bps", type=float, default=2.0, help="modeled slippage per side in basis points")
-    parser.add_argument("--funding-bps-per-8h", type=float, default=0.0, help="funding charge per 8h; default 0 for spot")
+    parser.add_argument("--funding-bps-per-8h", type=float, default=0.0, help="signed funding rate per 8h; positive means longs pay, negative means longs receive; default 0 for spot")
     parser.add_argument("--walk-forward-folds", type=int, default=3, help="chronological holdout folds (2-10)")
     parser.add_argument("--output", default="reports/public_backtests",
                         help="output directory")
@@ -96,10 +97,12 @@ def main() -> None:
     args = parser.parse_args()
     if not 1 <= args.days <= 90:
         parser.error("--days must be between 1 and 90")
-    if args.fee_rate < 0 or args.fee_rate >= 0.1:
-        parser.error("--fee-rate must be in [0, 0.1)")
-    if min(args.spread_bps, args.slippage_bps, args.funding_bps_per_8h) < 0:
-        parser.error("execution cost assumptions must be non-negative")
+    if not math.isfinite(args.fee_rate) or args.fee_rate < 0 or args.fee_rate >= 0.1:
+        parser.error("--fee-rate must be finite and in [0, 0.1)")
+    if any(not math.isfinite(x) or x < 0 for x in (args.spread_bps, args.slippage_bps)):
+        parser.error("spread and slippage assumptions must be finite and non-negative")
+    if not math.isfinite(args.funding_bps_per_8h):
+        parser.error("--funding-bps-per-8h must be finite; signed rates are allowed")
     if not 2 <= args.walk_forward_folds <= 10:
         parser.error("--walk-forward-folds must be between 2 and 10")
 
