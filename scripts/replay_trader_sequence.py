@@ -16,10 +16,12 @@ import math
 import time
 import urllib.parse
 import urllib.request
+import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from balanced_smc.trader_sequence import analyze_trader_sequence
 
 BASE = "https://api.binance.com/api/v3/klines"
