@@ -46,6 +46,13 @@ class PaperBrokerTests(unittest.TestCase):
         bad["signal"] = "NO_TRADE"
         self.assertIsNone(self.broker.open_from_signal("BTCUSDT", bad, {"close_time": "t1"}))
 
+    def test_spot_paper_broker_rejects_short_sell(self):
+        short = self.signal()
+        short.update({"signal": "PAPER_SELL", "entry": 100, "stop_loss": 102,
+                      "take_profit_1": 98})
+        self.assertIsNone(self.broker.open_from_signal("BTCUSDT", short, {"close_time": "t1"}))
+        self.assertEqual(self.broker.snapshot()["open_positions"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
