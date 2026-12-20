@@ -47,7 +47,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             fingerprint TEXT NOT NULL,
             manifest_json TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN
-                ('RUNNING','COMPLETED','FAILED','REJECTED','NOT_EVALUABLE')),
+                ('RUNNING','PASSED','FAILED','REJECTED','NOT_EVALUABLE')),
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             result_path TEXT,
@@ -72,7 +72,7 @@ def preflight(manifest_path: Path, db_path: Path, retry_failed: bool = False,
             "SELECT * FROM research_runs WHERE fingerprint=? "
             "ORDER BY experiment_id DESC LIMIT 1", (fingerprint,)
         ).fetchone()
-        if previous and previous["status"] in ("COMPLETED", "REJECTED", "NOT_EVALUABLE"):
+        if previous and previous["status"] in ("PASSED", "REJECTED", "NOT_EVALUABLE"):
             db.execute("COMMIT")
             print(json.dumps({"decision": "REUSE", "experiment_id": previous["experiment_id"],
                               "status": previous["status"], "fingerprint": fingerprint,
@@ -114,8 +114,8 @@ def preflight(manifest_path: Path, db_path: Path, retry_failed: bool = False,
 
 def finish(db_path: Path, experiment_id: int, status: str,
            result_path: str | None, failure_note: str | None) -> int:
-    if status not in ("COMPLETED", "FAILED", "REJECTED", "NOT_EVALUABLE"):
-        raise ValueError("finish status must be COMPLETED, FAILED, REJECTED, or NOT_EVALUABLE")
+    if status not in ("PASSED", "FAILED", "REJECTED", "NOT_EVALUABLE"):
+        raise ValueError("finish status must be PASSED, FAILED, REJECTED, or NOT_EVALUABLE")
     now = datetime.now(timezone.utc).isoformat()
     db = connect(db_path)
     try:

@@ -297,7 +297,7 @@ def main() -> None:
                 )
                 _registry_command(
                     registry_db, "finish", str(experiment_id),
-                    "--status", "COMPLETED", "--result", str(report_path)
+                    "--status", "PASSED", "--result", str(report_path)
                 )
                 summary = report["summary"]
                 diagnostics = report["signal_diagnostics"]

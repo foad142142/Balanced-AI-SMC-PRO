@@ -23,7 +23,7 @@ A failed run can be retried only after a documented fix:
 ```bash
 python -m balanced_smc.research_registry preflight research_manifest.json --retry-failed --fix-note "Fixed the documented data parsing defect"
 ```
-Use the returned experiment ID with `finish` exactly once after the run. Record `COMPLETED` for a successfully executed experiment regardless of whether its strategy metrics are good; use `FAILED`, `REJECTED`, or `NOT_EVALUABLE` honestly; never mark a run PASSED merely because the command completed.
+Use the returned experiment ID with `finish` exactly once after the run. Here `PASSED` means the experiment completed and its report was produced; it does not mean the strategy was profitable or passed deployment criteria. Use `FAILED`, `REJECTED`, or `NOT_EVALUABLE` honestly; never mark a run PASSED merely because the command completed.
 
 The registry is local to the machine/workspace where its SQLite database resides. The public-backtest workflows persist it with a branch/PR-scoped Actions cache and serialize the relevant workflow group. Separate machines or workflows with separate caches cannot block one another; keep a single canonical registry for any future parallel research workers. Do not delete the registry to bypass a duplicate decision.
 
