@@ -1,0 +1,30 @@
+name: Paper Demo Tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "balanced_smc/paper.py"
+      - "balanced_smc/data_binance.py"
+      - "scripts/run_paper_demo.py"
+      - "tests/test_paper.py"
+      - ".github/workflows/paper-demo.yml"
+  push:
+    branches: [product/demo-paper-sim-v1]
+    paths:
+      - "balanced_smc/paper.py"
+      - "balanced_smc/data_binance.py"
+      - "scripts/run_paper_demo.py"
+      - "tests/test_paper.py"
+      - ".github/workflows/paper-demo.yml"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run full test suite
+        run: python -m unittest discover -s tests -v
