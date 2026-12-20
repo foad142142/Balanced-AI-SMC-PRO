@@ -2,7 +2,7 @@ name: Independent SMC proof engine audit
 on:
   pull_request:
     branches:
-      - main
+      - research/walk-forward-robustness
     paths:
       - "balanced_smc/proof_engine.py"
       - "scripts/run_proof_engine_audit.py"
