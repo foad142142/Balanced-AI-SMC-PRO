@@ -6,17 +6,25 @@ on:
       ref:
         description: "Branch or commit to test"
         required: true
-        default: "research/directional-ablation"
+        default: "product/demo-paper-sim-v1"
+        type: string
+      days:
+        description: "Same UTC history window for all timeframes (1-90 days)"
+        required: true
+        default: "14"
         type: string
   push:
-    branches: [research/directional-ablation]
+    branches: [product/demo-paper-sim-v1]
     paths:
       - "scripts/run_public_backtest.py"
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
       - "balanced_smc/engine.py"
+      - "balanced_smc/validation.py"
+      - "tests/test_validation.py"
       - "tests/test_public_data.py"
       - ".github/workflows/public-backtest-pr.yml"
+      - "balanced_smc/research_registry.py"
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
@@ -25,6 +33,7 @@ on:
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
       - "balanced_smc/engine.py"
+      - "balanced_smc/research_registry.py"
 
 permissions:
   contents: read
@@ -47,12 +56,30 @@ jobs:
           python-version: "3.11"
       - name: Install runtime dependency
         run: python -m pip install "requests>=2.31,<3"
-      - name: Download public candles and run research backtests
-        run: python scripts/run_public_backtest.py --limit 5000 --fee-rate 0.0005
+      - name: Restore duplicate-run registry and prior reports
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .research
+            reports/public_backtests
+          key: research-registry-pr-${{ github.event.pull_request.number || github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            research-registry-pr-${{ github.event.pull_request.number || github.ref_name }}-
+      - name: Download 14-day public candles and run only unseen experiments
+        env:
+          BALANCED_CODE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/run_public_backtest.py --days ${{ inputs.days || '14' }} --fee-rate 0.0005 --spread-bps 2 --slippage-bps 2 --funding-bps-per-8h 0 --walk-forward-folds 3
+      - name: Persist duplicate-run registry and reports
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .research
+            reports/public_backtests
+          key: research-registry-pr-${{ github.event.pull_request.number || github.ref_name }}-${{ github.run_id }}
       - name: Save reports
         uses: actions/upload-artifact@v4
         with:
-          name: pr-${{ github.event.pull_request.number || 'manual' }}-btc-eth-public-backtest
+          name: pr-${{ github.event.pull_request.number || 'manual' }}-btc-eth-14d-public-backtest
           path: reports/public_backtests/*.json
           if-no-files-found: error
           retention-days: 14

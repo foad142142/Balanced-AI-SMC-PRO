@@ -8,6 +8,7 @@ on:
       - "balanced_smc/backtest.py"
       - "balanced_smc/public_data.py"
       - "balanced_smc/engine.py"
+      - "balanced_smc/research_registry.py"
 
 permissions:
   contents: read
@@ -15,6 +16,9 @@ permissions:
 jobs:
   public-backtest:
     runs-on: ubuntu-latest
+    concurrency:
+      group: public-backtest-main
+      cancel-in-progress: false
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -22,8 +26,26 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Download public candles and run research backtests
+      - name: Restore duplicate-run registry and prior reports
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .research
+            reports/public_backtests
+          key: research-registry-main-${{ github.run_id }}
+          restore-keys: |
+            research-registry-main-
+      - name: Download public candles and run only unseen research experiments
+        env:
+          BALANCED_CODE_COMMIT: ${{ github.sha }}
         run: python scripts/run_public_backtest.py --limit 1000 --fee-rate 0.0005
+      - name: Persist duplicate-run registry and reports
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .research
+            reports/public_backtests
+          key: research-registry-main-${{ github.run_id }}
       - name: Save reports
         uses: actions/upload-artifact@v4
         with:
