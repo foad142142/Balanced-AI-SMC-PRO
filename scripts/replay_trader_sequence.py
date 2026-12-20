@@ -181,6 +181,8 @@ def metrics(trades: list[dict]) -> dict:
 def replay(symbol: str, rows: list[dict]) -> dict:
     trades = []
     rejected = defaultdict(int)
+    execution_rejections = defaultdict(int)
+    candidate_signals = 0
     last_trade_exit = -1
     # Precompute closed higher-timeframe bars once; use as-of indices to avoid
     # quadratic re-aggregation during chronological replay.
@@ -212,13 +214,21 @@ def replay(symbol: str, rows: list[dict]) -> dict:
         if status != "CANDIDATE_PAPER_SIGNAL":
             rejected[result.get("reason", status)] += 1
             continue
-        trade = evaluate_trade(rows, i, result["direction"],
-                               float(result["structural_stop"]),
+        candidate_signals += 1
+        next_open = rows[i + 1]["open"]
+        stop = float(result["structural_stop"])
+        risk = next_open - stop if result["direction"] == "BUY" else stop - next_open
+        if risk <= 0 or not math.isfinite(risk):
+            execution_rejections["next_bar_open_invalidates_structural_risk"] += 1
+            continue
+        trade = evaluate_trade(rows, i, result["direction"], stop,
                                float(result["opposing_liquidity_target_proxy"]),
                                float(result["entry_reference"]))
         if trade is not None:
             trades.append(trade)
             last_trade_exit = min(len(rows)-1, i + trade["bars_held"])
+        else:
+            execution_rejections["trade_evaluation_returned_no_result"] += 1
     return {
         "symbol": symbol, "source": "Coinbase Exchange Spot public candles",
         "timeframe": "M5 execution; M15/H1/H4 resampled from closed M5 bars",
@@ -227,6 +237,8 @@ def replay(symbol: str, rows: list[dict]) -> dict:
         "end_utc": datetime.fromtimestamp(rows[-1]["close_time"]/1000, timezone.utc).isoformat(),
         "cost_assumption_each_side": COST_PER_SIDE,
         "max_holding_hours": 24,
+        "candidate_signals_before_execution": candidate_signals,
+        "execution_rejections": dict(execution_rejections),
         "metrics": metrics(trades),
         "rejection_reasons_top": sorted(
             ({"reason": k, "count": v} for k, v in rejected.items()),
