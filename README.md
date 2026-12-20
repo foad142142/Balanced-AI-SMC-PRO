@@ -11,6 +11,9 @@ Multi-timeframe SMC / Price Action research prototype.
 python -m unittest discover -s tests -v
 ```
 
+## Latest historical replay
+The 60-day Coinbase Spot replay for BTC-USD and ETH-USD (2026-10-21 to 2026-12-20 UTC) completed successfully but produced zero candidate signals. See [the Persian replay report](docs/research/TRADER_SEQUENCE_60D_REPLAY_2026-12-20_FA.md). This is a no-signal result, not a profitability result.
+
 ## Safety and limitations
 Research only. Neither engine is a trained AI model or a proven profitable strategy; neither places orders or connects to a broker/exchange. Supply CLOSED OHLC candles oldest first. If timestamps are supplied, they must be strictly increasing; the sequence validator requires M5 timestamps to prove its trigger follows the M15 confirmation. Missing timeframes, conflicting H4/H1 bias, incomplete setup sequence, or missing trigger result in no trade.
 
