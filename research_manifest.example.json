@@ -1,0 +1,27 @@
+{
+  "strategy": "balanced_smc_v1",
+  "code_commit": "REPLACE_WITH_GIT_COMMIT_SHA",
+  "market": "crypto_spot",
+  "symbol": "BTCUSDT",
+  "timeframe": "M15",
+  "data_source": "binance_klines",
+  "dataset_id": "REPLACE_WITH_DATA_SNAPSHOT_ID_AND_SHA256",
+  "date_start": "YYYY-MM-DD",
+  "date_end": "YYYY-MM-DD",
+  "parameters": {
+    "minimum_score": 80,
+    "timeframes": ["M5", "M15", "H1", "H4"]
+  },
+  "costs": {
+    "fee_bps": 5,
+    "slippage_bps": 2,
+    "spread_bps": 0,
+    "funding_bps": 0
+  },
+  "protocol": "walk_forward_v1",
+  "engine_version": "REPLACE_WITH_ENGINE_VERSION",
+  "metadata": {
+    "hypothesis": "State one falsifiable strategy hypothesis.",
+    "acceptance_criteria": "Predeclare sample, expectancy, drawdown, and robustness gates."
+  }
+}
