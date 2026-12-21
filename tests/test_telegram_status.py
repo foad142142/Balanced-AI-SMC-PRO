@@ -9,10 +9,12 @@ from balanced_smc.telegram_status import (
 
 
 class TelegramStatusTests(unittest.TestCase):
-    def test_status_reports_public_scanner_and_no_live_orders(self):
+    def test_status_is_transparent_about_live_data_check_and_no_live_orders(self):
         text = build_status_text()
-        self.assertIn("داده عمومی Binance: فعال برای اسکن پژوهشی", text)
+        self.assertIn("منبع داده: Binance Spot عمومی؛ اتصال هنگام اجرای /scan بررسی می‌شود", text)
         self.assertIn("ارسال سفارش واقعی: غیرفعال", text)
+        self.assertIn("اتصال MT5: هنوز پیکربندی نشده", text)
+        self.assertIn("اتصال LBank: هنوز پیکربندی نشده", text)
 
     def test_empty_report_is_explicit(self):
         with tempfile.TemporaryDirectory() as directory:
