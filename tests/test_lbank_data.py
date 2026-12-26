@@ -34,7 +34,7 @@ class LBankDataTests(unittest.TestCase):
         body = json.loads(request.data.decode())
         self.assertEqual(body["category"], "linear")
         self.assertEqual(body["symbol"], "BTCUSDT")
-        self.assertIn("ex-timestamp", request.headers)
+        self.assertIn("Ex-timestamp", request.headers)
 
     def test_current_unclosed_candle_is_removed(self):
         step = 900_000
