@@ -1,0 +1,71 @@
+name: LBank Futures paper monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - feature/telegram-paper-interface
+    paths:
+      - "balanced_smc/lbank_data.py"
+      - "balanced_smc/monitoring.py"
+      - "scripts/run_lbank_monitor.py"
+      - "tests/test_lbank_data.py"
+      - "tests/test_monitoring.py"
+      - ".github/workflows/lbank-futures-paper-monitor.yml"
+  push:
+    branches:
+      - feature/lbank-futures-paper-monitor
+    paths:
+      - "balanced_smc/lbank_data.py"
+      - "balanced_smc/monitoring.py"
+      - "scripts/run_lbank_monitor.py"
+      - "tests/test_lbank_data.py"
+      - "tests/test_monitoring.py"
+      - ".github/workflows/lbank-futures-paper-monitor.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lbank-futures-paper-monitor
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+
+  scheduled-paper-monitor:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Restore last alert state
+        uses: actions/cache@v4
+        with:
+          path: data/lbank_monitor_state.json
+          key: ${{ runner.os }}-lbank-monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-lbank-monitor-
+      - name: Run unit tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s tests -v
+      - name: Analyze LBank linear futures and send paper alert if a new setup appears
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MONITOR_SYMBOL: ${{ vars.MONITOR_SYMBOL || 'BTCUSDT' }}
+        run: python scripts/run_lbank_monitor.py
