@@ -1,0 +1,43 @@
+name: Hierarchical MTF research backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      m5_candles:
+        description: Number of recent M5 candles per market (minimum 1500)
+        required: false
+        default: "3000"
+  push:
+    branches:
+      - research/hierarchical-mtf-engine
+    paths:
+      - "balanced_smc/mtf_backtest.py"
+      - "balanced_smc/public_data.py"
+      - "scripts/run_hierarchical_backtest.py"
+      - "tests/test_public_data.py"
+      - ".github/workflows/hierarchical-mtf-backtest.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  research-backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Download public candles and run BTC ETH MTF backtests
+        run: python scripts/run_hierarchical_backtest.py --limit "${{ inputs.m5_candles || '3000' }}" --fee-rate 0.0005
+      - name: Upload research reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: hierarchical-mtf-btc-eth-reports
+          path: reports/hierarchical_backtests/*.json
+          if-no-files-found: error
+          retention-days: 14

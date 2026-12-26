@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from balanced_smc.backtest import run_backtest
 from balanced_smc.engine import analyze
-from balanced_smc.public_data import fetch_klines
+from balanced_smc.public_data import fetch_klines_history
 
 FRAMES = {"M5": "5m", "M15": "15m", "H1": "1h", "H4": "4h"}
 
@@ -165,7 +165,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     for symbol in ("BTCUSDT", "ETHUSDT"):
         for frame, interval in FRAMES.items():
-            candles = fetch_klines(symbol, interval, args.limit)
+            candles = fetch_klines_history(symbol, interval, args.limit)
             report = run_backtest(candles, timeframe=frame, fee_rate=args.fee_rate)
             report["market"] = symbol
             report["data_source"] = "Binance Spot public market-data endpoint"

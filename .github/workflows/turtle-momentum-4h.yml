@@ -1,0 +1,31 @@
+name: Turtle Time-Series Momentum 4h Research
+on:
+  push:
+    branches:
+      - research/turtle-momentum-4h
+    paths:
+      - "balanced_smc/turtle_momentum.py"
+      - "scripts/run_turtle_momentum.py"
+      - "tests/test_turtle_momentum.py"
+      - ".github/workflows/turtle-momentum-4h.yml"
+  workflow_dispatch:
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run multi-year 4h BTC ETH SOL test
+        run: python scripts/run_turtle_momentum.py
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: turtle-momentum-4h-research
+          path: reports/turtle_momentum_4h/*.json
+          if-no-files-found: error
+          retention-days: 14
